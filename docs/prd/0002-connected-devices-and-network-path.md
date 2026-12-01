@@ -122,12 +122,14 @@ Today, getting a complete picture across a multi-node OpenWRT network requires h
         - If OpenWRT **Software/Hardware Flow Offloading** (`firewall.@defaults[0].flow_offloading`) is enabled on the gateway, shows a non-blocking informational badge noting that offloaded wired flows may bypass netfilter byte accounting.
 
 ### 5.5 Network Path Through OpenWRT Nodes to WAN
-11. **Hop-by-Hop Path Computation:**
-    - Uses PRD 0001's persisted **Topology Graph** (including manual overrides/confirmations) and **Node Roles** to compute the ordered path from the device's active interface(s) to the Internet/WAN:
-      - Hop 0: **Client Device / Interface** (wired port or Wi-Fi SSID/band/signal)
+11. **Hop-by-Hop Path Computation (Wired, MoCA/Intermediate & Mesh-Aware):**
+    - Uses PRD 0001's persisted **Topology Graph** (including manual overrides, unmanaged/dumb intermediate devices such as MoCA adapters or switches, and **wireless mesh links** like `802.11s`/`batman-adv`/WDS) and **Node Roles** to compute the ordered path(s) from the device's active interface(s) to the Internet/WAN:
+      - Hop 0: **Client Device / Interface** (wired port or Wi-Fi SSID/band/signal + client VLAN)
       - Hop 1: **Edge OpenWRT Node** (AP or switch/router where the interface attaches, plus port/radio name)
-      - Hop 2..N-1: **Intermediate OpenWRT Nodes** (traversed topology links, medium, carried VLANs, and confidence)
+      - Hop 2..N-1: **Intermediate Nodes & Links** (traversed wired, MoCA/dumb-device, or **wireless mesh** links—each clearly marked with its medium, **supported VLANs**, and confidence)
       - Hop N: **Gateway OpenWRT Node** → active **WAN interface** (e.g., `wan` / `pppoe-wan` / `eth0`) → **WAN / Internet**
+    - **Mesh & Alternate Gateway Paths:** Recognizes wireless mesh networks as valid paths to the gateway (whether as the primary multi-hop mesh backhaul or as a potential backup/alternate path alongside a wired/MoCA uplink). When multiple valid paths exist (e.g., wired/MoCA primary + wireless mesh backup), highlights the active/preferred path solidly and optionally displays alternate potential mesh path(s) as dashed secondary lines.
+    - Respects PRD 0001's **Simplified → Expanded → Zoomed-In Wired Devices** topology levels: in the default Simplified view, highlights the clean OpenWRT-node path (collapsing intermediate MoCA/switch hops and keeping link annotations minimal); when Expanded View / detail layers are toggled on, expands intermediate dumb devices, per-link VLAN labels, and alternate mesh paths. If a wired device has been pinned to a specific physical location in PRD 0001 (e.g., behind an unmanaged switch or MoCA adapter), its computed WAN path automatically starts from that exact physical attachment point.
     - If a multi-interface device has more than one active interface (e.g., wired and wireless online simultaneously), computes the path per active interface and lets the user toggle which interface's path to highlight.
     - Handles incomplete topology gracefully by rendering the known segment and prompting to confirm/add the missing link in Topology.
 12. **On-Demand Topology Overlay in UI:**

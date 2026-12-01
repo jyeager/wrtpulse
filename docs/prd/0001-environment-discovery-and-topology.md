@@ -17,7 +17,7 @@ Before `wrtpulse` can meaningfully monitor health, correlate syslog events, coll
 - Automatically collect comprehensive read-only environment metadata upon registration across five core domains: **OpenWRT nodes**, **VLAN setups**, **DHCP servers & pools**, **wireless (Wi-Fi) networks**, and **inter-node connections (topology)**.
 - Detect **DHCP servers on the network**—both OpenWRT-hosted (`dnsmasq`/`odhcpd`) DHCP/DHCPv6 services and external or unexpected (potentially rogue) DHCP servers observed per subnet/VLAN.
 - Support both **SSH** and **`ubus` JSON-RPC (HTTP/HTTPS)** as selectable per-node transports, requiring **zero mandatory extra packages** on OpenWRT routers.
-- Infer connections between OpenWRT nodes automatically using multiple network signals (LLDP, bridge FDB/MAC tables, wireless backhaul/mesh/WDS, ARP/routing) while letting users manually confirm, edit, or add links in the UI without losing overrides on future scans.
+- Infer connections between OpenWRT nodes automatically using multiple network signals (LLDP, bridge FDB/MAC tables, wireless backhaul/mesh/WDS, ARP/routing) while letting users manually confirm, edit, or add links—and optionally add non-OpenWRT **"dumb" / unmanaged infrastructure devices** (e.g., unmanaged switches, ISP modems/ONTs, MoCA adapters, external servers) that stay **hidden by default** on the topology graph and can be toggled on for a complete physical topology view.
 - Persist the complete environment metadata (nodes, VLANs, DHCP, Wi-Fi, and topology) in a clean, easily loadable schema in the mounted Linux Docker volume so `wrtpulse` **hydrates instantly on startup** and exposes stable IDs and query interfaces for **future epics** (syslog correlation, telemetry polling, client tracking, and alerting).
 - Support **on-demand rescans** and **optional periodic drift refresh** to keep environment metadata accurate over time.
 
@@ -77,36 +77,49 @@ Before `wrtpulse` can meaningfully monitor health, correlate syslog events, coll
    - Collects per-node physical radios (`radio0`, `radio1`, etc.): band (`2.4 GHz`, `5 GHz`, `6 GHz`), hardware mode (`802.11ax/ac/n/...`), channel, channel width, TX power, country code, and enabled/disabled state.
    - Collects virtual wireless interfaces (VIFs): SSID, BSSID (MAC), operating mode (`ap`, `sta`, `mesh`, `wds`), encryption/auth mode, hidden flag, disabled flag, bound OpenWRT network/VLAN, and roaming/mesh attributes (`802.11r`/`k`/`v`, `802.11s` mesh ID).
    - Builds a cross-node SSID view grouping shared SSIDs across APs/radios and showing their VLAN bindings.
-9. **Inter-Node Connections (Topology Inference + Manual Overrides):**
+9. **Inter-Node Connections (Topology Inference, VLAN Tagging, Mesh Paths & Manual Overrides):**
    - Automatically infers directed/undirected links between registered OpenWRT nodes using layered signals with explicit provenance and confidence:
-     - **High confidence:** LLDP/CDP neighbor tables (when `lldpd` is present on a node) and wireless backhaul matching (matching a node's `sta`/`wds`/`mesh` peer MAC or BSSID against another registered node's wireless BSSID).
+     - **High confidence:** LLDP/CDP neighbor tables (when `lldpd` is present on a node) and **wireless mesh / backhaul matching** (`802.11s` mesh peer tables via `iw dev <mesh_if> station dump`, `batman-adv` neighbors via `batctl` if installed, or `sta`/`wds` BSSID-to-AP correlation).
      - **Medium confidence:** Bridge FDB (`bridge fdb show`) MAC-to-port correlation (matching known MACs of Node B appearing on a specific bridge/DSA port of Node A) and L3 routing/default-gateway + ARP/NDP neighbor correlation.
-     - **Indirect / shared uplink detection:** When multiple registered nodes are observed behind the same physical port on another node, marks the connection as inferred via an intermediate switch/hub rather than falsely claiming direct point-to-point cabling.
-   - Records link attributes where known: source/target node, source/target port or radio interface, link medium (`wired`, `wireless_mesh`, `wireless_backhaul`, `inferred_l3`, `indirect`), carried VLAN IDs (trunk VLANs), link speed/duplex, confidence level (`high`, `medium`, `low`, `manual`), and raw evidence summary.
-   - **Manual Overrides in UI:** Users can confirm an inferred link, edit link attributes (ports, carried VLANs, label), add a manual link (including optional unmanaged-switch placeholder hops), or hide/reject a false-positive inferred link. Manual confirmations, edits, additions, and rejections must be preserved across future rescans.
+     - **Indirect / intermediate-device detection:** When multiple registered nodes are observed behind the same physical port on another node—or when a link traverses non-OpenWRT transport gear such as a **MoCA adapter pair**, Powerline bridge, or unmanaged switch—marks the connection as inferred via an intermediate hop rather than falsely claiming direct point-to-point Ethernet cabling.
+   - **Supported VLANs on Every Connection:** Every topology link explicitly tracks and displays the **VLANs it supports/carries** (automatically derived from DSA `bridge vlan show` tagged/untagged port memberships and bridged wireless/mesh interfaces, and editable manually—e.g., `VLAN 10 (U), 20 (T), 30 (T)` or chip badges on the topology edge, plus an optional Topology **VLAN Highlight** filter to illuminate all links carrying a specific VLAN).
+   - **Mesh Links as Valid Gateway Paths:** Wireless mesh links (`802.11s`, `batman-adv`, WDS, or wireless backhaul) are first-class topology edges carrying their bridged VLANs and representing **valid primary or alternate/failover paths to the gateway** (including multi-hop mesh chains and nodes that have both a wired/MoCA uplink and a mesh backup path).
+   - Records link attributes where known: source/target endpoint (OpenWRT node or unmanaged/dumb device), source/target port or radio/mesh interface, link medium (`wired`, `moca`, `powerline`, `fiber`, `wireless_mesh`, `wireless_backhaul`, `inferred_l3`, `indirect`), supported/carried VLANs (with tagged/untagged/PVID markers where known), link speed/duplex, path role (`primary` / `backup` / `mesh_peer`), confidence level (`high`, `medium`, `low`, `manual`), and raw evidence summary.
+   - **Manual Overrides in UI:** Users can confirm an inferred link, edit link attributes (ports, medium, supported VLANs, label), add a manual link (including wiring through one or more user-added unmanaged/dumb devices), or hide/reject a false-positive inferred link. Manual confirmations, edits, additions, and rejections must be preserved across future rescans.
+10. **Unmanaged / "Dumb" Topology Devices (Hidden by Default, Toggleable for Full View):**
+    - Allows users to manually add non-OpenWRT, non-polled infrastructure devices directly into the topology (via Web UI or optional seed YAML) so the full physical network can be accurately modeled—not just switches, including **MoCA adapters**, Powerline adapters, ISP fiber ONTs/modems, media converters, PoE injectors/switches, unmanaged switches, patch panels, or external DHCP/DNS servers.
+    - **Supported Metadata per Dumb Device:**
+      - Required: `name` (display label, e.g., *"Office MoCA 2.5 Adapter"*, *"Basement 8-Port Switch"*, *"Fiber ONT"*), `device_type` (`moca_adapter`, `powerline_adapter`, `unmanaged_switch`, `poe_switch`, `modem_ont`, `media_converter`, `dhcp_dns_server`, `non_openwrt_ap`, `server_host`, `other`).
+      - Optional: `manufacturer`, `model`, `port_count`, `ip_address`, `mac_address`, `location` (e.g., *"Basement Rack"*, *"Office Wall Jack"*), `vlan_ids` (VLANs passed/supported), and `notes`.
+    - **Link Wiring, Chaining & Insert Shortcut:** Dumb devices can participate as endpoints in `topology_links`—including **chaining multiple intermediate devices** (e.g., `Main-Router (lan2) → MoCA-Basement ──[moca: VLAN 10, 20]──▶ MoCA-Office → AP-Office (lan1)` or `Fiber-ONT → Main-Router (wan)`). Users can click **"Insert Intermediate Device"** on any existing link (or indirect shared-uplink hint) to insert any dumb device type (MoCA, switch, Powerline, etc.) without losing the link's supported VLANs.
+    - **Progressive Topology Detail Levels (Simplified → Expanded → Zoomed-In Wired Devices):**
+      - **Level 1 — Default Simplified View:** Keeps the default graph clean and readable on both desktop and mobile—showing managed OpenWRT nodes and their primary/active connections while **hiding** unmanaged/"dumb" devices (automatically collapsing intermediate chains like `Node A → MoCA-1 → MoCA-2 → Node B` into a clean logical link), dense per-link VLAN tag chips, port/speed labels, alternate mesh paths, and wired client endpoints. Clicking any node or link still opens its detail drawer with full metadata.
+      - **Level 2 — Expanded Infrastructure View (Toggleable):** A top-level **Expanded View** toggle (plus granular layer toggles: *Unmanaged Devices (N)*, *VLAN Labels*, *Alternate Mesh Paths*, *Port & Speed Details*) reveals all unmanaged/dumb infrastructure devices (styled distinctly with Material type icons), expands exact physical hop-by-hop links, displays supported VLAN badges directly on every connection, and shows alternate/backup mesh paths to the gateway.
+      - **Level 3 — Zoomed-In Wired Devices Layer (Opt-In / Deep Zoom):** Allows users to place or pin **wired devices** (linked to discovered PRD 0002 wired clients or added manually) at their exact physical attachment point—either directly on an OpenWRT node port or behind an unmanaged/dumb device (e.g., `Desktop PC → Office 8-Port Switch → MoCA-Office`), optionally recording a port label and room/location. Wired endpoint nodes stay hidden in Simplified and standard Expanded views and appear only when the user **zooms in** on a node/switch or enables the **"Show Wired Devices"** layer toggle, keeping the backbone clean while enabling full physical room/port tracing.
+      - Dumb devices and manual wired-device placements are persisted in SQLite, loaded immediately on startup, and never polled via SSH/`ubus` or wiped by OpenWRT rescans.
 
 ### 5.4 Persistent, Reusable Environment Metadata & Startup Retrieval
-10. **Persistent Storage & Instant Startup Hydration:**
-    - All five environment metadata domains—**nodes**, **VLANs**, **DHCP servers/pools**, **Wi-Fi radios/VIFs**, and **topology links** (plus encrypted credentials and manual overrides)—are persisted in the mounted Docker volume (`/data`).
+11. **Persistent Storage & Instant Startup Hydration:**
+    - All five environment metadata domains—**nodes**, **VLANs**, **DHCP servers/pools**, **Wi-Fi radios/VIFs**, and **topology** (links + unmanaged/"dumb" devices, plus encrypted credentials and manual overrides)—are persisted in the mounted Docker volume (`/data`).
     - On container startup, `wrtpulse` loads the persisted environment metadata immediately into a queryable snapshot before any network discovery runs, making the full last-known environment instantly available to the API, Web UI, and background subsystems even when routers are temporarily offline.
-11. **Shared Foundation for Future Epics:**
+12. **Shared Foundation for Future Epics:**
     - Environment records use **stable, persistent IDs** and clean internal Go query/subscription interfaces so downstream epics can load and extend the environment without re-implementing discovery:
       - *Syslog Collector Epic:* Maps incoming syslog source IPs/hostnames directly to discovered `nodes` and enriches `dnsmasq`/`hostapd`/`netifd` log events with known VLANs, DHCP servers, and SSIDs.
       - *Metrics & Telemetry Epic:* Uses stored node transports, interfaces, VLANs, and wireless radios to know exactly which targets to poll.
       - *Client & Lease Tracking Epic:* Correlates observed MAC/IP clients against discovered DHCP servers, VLAN subnets, and AP BSSIDs.
       - *Alerting Epic:* References stored topology, expected DHCP servers, and node metadata to detect node/link outages, rogue DHCP servers, or configuration drift.
     - Supports exporting/reading the full hydrated environment metadata as a clean, versioned JSON document via API (`/api/v1/environment`) for debugging, backup, or external consumers.
-12. **On-Demand Rescan & Optional Periodic Drift Refresh:**
+13. **On-Demand Rescan & Optional Periodic Drift Refresh:**
     - Users can trigger a rescan of a single node or the entire environment from the UI or API.
     - Configurable periodic background discovery refresh (e.g., default disabled or configurable interval such as every 6h / 24h) detects configuration drift (added/removed VLANs, DHCP server/pool changes, SSID changes, topology link changes, OpenWRT firmware version upgrades) and records a concise change history log.
 
 ### 5.5 Web UI & API Surface (v1 for This Epic)
-13. **Environment Dashboard Views:**
+14. **Environment Dashboard Views:**
     - **Nodes View:** List/cards of OpenWRT nodes with status, model, OpenWRT version, transport, last scan time, warnings, and Add/Edit/Rescan actions.
     - **VLANs View:** Cross-node VLAN matrix/table showing VLAN ID, subnet, participating nodes, port tagging, bound SSIDs, and active DHCP server(s).
     - **DHCP View:** Detected DHCP servers across the network (OpenWRT-hosted and external/probed), served VLANs/subnets, address ranges, lease times, DHCPv6/RA mode, relay targets, expected/unexpected status toggles, and conflict warnings.
     - **Wireless View:** Grouped SSIDs and per-node radio details (band, channel, width, BSSID, VLAN mapping, roaming/mesh indicators).
-    - **Topology View:** Interactive node-and-link visualization showing OpenWRT nodes, wired/wireless links, carried VLANs, confidence badges, and controls to confirm/edit/add/reject links.
+    - **Topology View:** Interactive node-and-link visualization with progressive detail levels—defaulting to a **Simplified View** (clean OpenWRT nodes and primary links), an **Expanded View** toggle (and granular switches for *Unmanaged Devices*, *VLAN Labels on Links*, *Alternate Mesh Paths*, and *Port/Speed Details*), and a further **Zoomed-In / Wired Devices** layer showing wired devices pinned to their exact OpenWRT port or unmanaged switch/MoCA location—plus a VLAN highlight filter, link override controls, and CRUD + *"Insert Intermediate Device"* actions.
 
 ## 6. Technical & Architecture Notes
 
@@ -126,7 +139,8 @@ Before `wrtpulse` can meaningfully monitor health, correlate syslog events, coll
   - `dhcp_servers` (detected OpenWRT-managed, external, relay, and probed DHCP servers with IP/MAC, VLAN/subnet link, source, and `expected` flag)
   - `dhcp_pools` (OpenWRT `dnsmasq`/`odhcpd` ranges, lease times, DHCPv6/RA modes, options, static lease counts)
   - `wireless_radios`, `wireless_vifs`
-  - `topology_links` (separating auto-inferred links with provenance/confidence from user overrides/confirmations/suppressions)
+  - `topology_devices` (user-added unmanaged/"dumb" infrastructure devices and manually placed wired endpoint locations: `id`, `name`, `device_type`, `category` [`infrastructure`|`wired_endpoint`], `linked_device_id` [optional FK → PRD 0002 `devices.id`], `manufacturer`, `model`, `port_count`, `ip_address`, `mac_address`, `location`, `vlan_ids_json`, `notes`, `created_at`, `updated_at`)
+  - `topology_links` (separating auto-inferred links with provenance/confidence from user overrides/confirmations/suppressions; supports both managed OpenWRT `nodes` and unmanaged `topology_devices` as endpoints)
   - `discovery_runs` & `environment_changes` (bounded history of scans and detected config drift)
 - Expose a clean Go `internal/env` / `internal/store` read contract (`LoadEnvironment(ctx)` + targeted lookups like `FindNodeByIPOrHostname`, `ListVLANs`, `ListDHCPServers`, `ListWirelessVIFs`, `GetTopology`) plus an in-process change notification hook so future epics can subscribe to environment updates cleanly.
 
@@ -137,6 +151,7 @@ Before `wrtpulse` can meaningfully monitor health, correlate syslog events, coll
   - `POST /api/v1/nodes/{id}/capabilities/conntrack-acct` (explicit user-confirmed SSH helper to enable `net.netfilter.nf_conntrack_acct=1`, with optional `persist: true` for `/etc/sysctl.d/99-wrtpulse.conf`)
   - `GET /api/v1/environment` (hydrated startup payload containing nodes, VLANs, DHCP, wireless, and topology)
   - `GET /api/v1/vlans`, `GET /api/v1/dhcp`, `PUT /api/v1/dhcp/servers/{id}` (mark expected/notes), `GET /api/v1/wireless`
+  - `GET/POST /api/v1/topology/devices`, `PUT/DELETE /api/v1/topology/devices/{id}` (CRUD for unmanaged/"dumb" topology devices)
   - `GET/POST /api/v1/topology/links`, `PUT/DELETE /api/v1/topology/links/{id}`
 - Lightweight SSE or WebSocket event stream (or polling) for live discovery job progress in the UI.
 - React/TypeScript frontend served directly by the Go HTTP server inside the single Linux Docker container.
@@ -155,7 +170,7 @@ To keep implementation incremental and reviewable, this epic can be delivered in
 
 1. **Milestone 1 — Foundation, Storage & Node Management:** Go + React/TS Docker skeleton, SQLite schema/migrations in `/data` (nodes, VLANs, DHCP, Wi-Fi, topology), encrypted credential storage, seed config loader, `LoadEnvironment` startup hydration, and Node CRUD API/UI.
 2. **Milestone 2 — Transports & Node/VLAN/DHCP/Wi-Fi Discovery:** SSH and `ubus` HTTP/HTTPS adapters, OpenWRT parsers (board/system, DSA/VLANs, `dnsmasq`/`odhcpd` DHCP + external DHCP detection, radios/VIFs), and partial-error warnings.
-3. **Milestone 3 — Multi-Signal Topology Inference & Manual Overrides:** LLDP, wireless backhaul/mesh, bridge FDB, and L3/ARP link inference engine with confidence scoring and non-destructive manual UI overrides.
+3. **Milestone 3 — Multi-Signal Topology Inference, Unmanaged/"Dumb" Devices & Manual Overrides:** LLDP, wireless backhaul/mesh, bridge FDB, and L3/ARP link inference engine with confidence scoring, `topology_devices` CRUD, transitive link collapsing when dumb devices are hidden, and non-destructive manual UI overrides.
 4. **Milestone 4 — Environment Dashboard UI:** Nodes, VLAN matrix, DHCP servers/pools, Wireless overview, and interactive Topology graph views.
 5. **Milestone 5 — Periodic Drift Refresh & Change History:** Configurable background refresh schedule, environment drift log, and internal change-notification hooks for future epics.
 
@@ -164,7 +179,8 @@ To keep implementation incremental and reviewable, this epic can be delivered in
 - [ ] A user can add an OpenWRT node via the Web UI (choosing either SSH or `ubus` HTTP/HTTPS) and see discovered node hardware/OS info, VLANs, DHCP services/servers, and wireless networks automatically populated without manually entering them.
 - [ ] A user can optionally seed nodes via a mounted config file on startup without duplicating nodes or overwriting existing discovered data/manual overrides on subsequent restarts.
 - [ ] Both OpenWRT-hosted DHCP services (`dnsmasq`/`odhcpd`) and external/upstream DHCP servers observed on the network are detected, mapped to their VLAN/subnet, and surface conflicts or unexpected DHCP servers clearly.
-- [ ] Inter-node connections between at least two registered OpenWRT nodes are automatically inferred when evidence exists (FDB, LLDP, wireless backhaul/mesh, or L3/ARP), labeled with confidence and source evidence.
+- [ ] Inter-node connections between registered OpenWRT nodes are automatically inferred when evidence exists (FDB, LLDP, `802.11s`/`batman-adv`/WDS wireless mesh & backhaul, or L3/ARP), marked with the **VLANs each connection supports** (tagged/untagged where known), confidence level, and source evidence—treating wireless mesh links as valid primary or alternate paths to the gateway.
+- [ ] A user can add, edit, chain/insert into topology links, and remove unmanaged/"dumb" infrastructure devices of any type (e.g., MoCA adapters, Powerline adapters, unmanaged switches, modems/ONTs, media converters, external servers) and place wired devices at their exact OpenWRT port or unmanaged-device location without `wrtpulse` attempting to poll them; the Topology graph defaults to a clean **Simplified View**, reveals unmanaged infrastructure + per-link VLAN badges + port/speed + alternate mesh paths in **Expanded View**, and shows wired devices in their physical locations only in the further **Zoomed-In / Wired Devices** layer.
 - [ ] A user can confirm, edit, add, or reject topology links (and mark DHCP servers as expected/unexpected) in the UI, and those manual decisions persist intact across rescans and container restarts.
 - [ ] Restarting the Docker container immediately loads and serves the full persisted environment metadata (nodes, VLANs, DHCP, Wi-Fi, topology) via both the internal store API (for future epics) and `/api/v1/environment` even when OpenWRT nodes are offline/unreachable.
 - [ ] Both on-demand rescan (per-node and full) and optional periodic drift refresh work and record detected environment changes.
