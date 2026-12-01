@@ -70,7 +70,8 @@ flowchart LR
 
 ## Decisions Settled by Approved PRDs
 
-- **Environment Discovery & Reusable Metadata ([PRD 0001](prd/0001-environment-discovery-and-topology.md)):** Per-node selectable **SSH** and **`ubus` HTTP/HTTPS** transports discover OpenWRT nodes, VLANs, DHCP servers/pools, Wi-Fi networks, and multi-signal inter-node topology (with manual UI overrides). Persisted in **embedded SQLite** (`/data/wrtpulse.db`, encrypted credentials at rest via AES-256-GCM) and hydrated immediately on startup for reuse across all future epics.
+- **Environment Discovery & Reusable Metadata ([PRD 0001](prd/0001-environment-discovery-and-topology.md)):** Per-node selectable **SSH** and **`ubus` HTTP/HTTPS** transports discover OpenWRT nodes (including telemetry capability flags like `nf_conntrack_acct` and `flow_offloading`, plus an opt-in user-confirmed SSH helper to enable conntrack accounting), VLANs, DHCP servers/pools, Wi-Fi networks, and multi-signal inter-node topology (with manual UI overrides). Persisted in **embedded SQLite** (`/data/wrtpulse.db`, encrypted credentials at rest via AES-256-GCM) and hydrated immediately on startup for reuse across all future epics.
+- **Connected Devices, On-Demand Live Traffic & WAN Path ([PRD 0002](prd/0002-connected-devices-and-network-path.md)):** Multi-MAC/multi-IP logical device model (`devices` → `device_interfaces` → `device_addresses`) with offline IEEE OUI vendor lookup, hybrid 5-minute reconciliation sync + activity-driven updates (`DeviceActivityIngestor`), 3-state `online`/`offline`/`archived` lifecycle with configurable age thresholds and UI toggle, multi-criteria search, on-demand selected-device live RX/TX traffic streaming (zero idle router overhead), and on-demand hop-by-hop WAN path highlighting overlaid on the main Topology graph.
 
 ## Key Decisions Deferred to Future PRDs
 

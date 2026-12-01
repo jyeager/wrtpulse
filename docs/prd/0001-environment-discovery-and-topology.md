@@ -3,7 +3,7 @@
 - **Status:** Approved
 - **Author:** @jyeager
 - **Created:** 2026-11-30
-- **Updated:** 2026-11-30
+- **Updated:** 2026-12-01
 
 ## 1. Problem Statement
 
@@ -23,7 +23,7 @@ Before `wrtpulse` can meaningfully monitor health, correlate syslog events, coll
 
 ## 3. Non-Goals
 
-- Modifying or pushing configuration changes to OpenWRT routers (all discovery is strictly read-only).
+- Silent or automatic modification of OpenWRT router configuration (all discovery is strictly read-only by default; any optional telemetry prerequisite tweak such as enabling `nf_conntrack_acct` requires explicit user confirmation).
 - Real-time bandwidth telemetry, continuous client lease tracking, syslog stream ingestion, or alerting rules (covered in subsequent epics that consume the environment metadata stored by this epic).
 - Full discovery of arbitrary non-OpenWRT L2/L3 managed switches or every endpoint client device on the network (external DHCP servers and unmanaged intermediate hops are recorded as environment metadata/links, not full managed node inventory).
 - Automatic subnet-wide blind scanning / brute-forcing to discover unknown routers without user-provided node entries.
@@ -59,8 +59,10 @@ Before `wrtpulse` can meaningfully monitor health, correlate syslog events, coll
    - Gracefully degrades when certain L2 details (e.g., `bridge fdb`, `bridge vlan`, `lldpctl`) are unavailable via default `rpcd` ACLs, recording clear capability warnings per node so the user knows what could not be collected and why.
 
 ### 5.3 Automatic Environment Data Collection
-5. **OpenWRT Node Inventory:**
+5. **OpenWRT Node Inventory & Telemetry Capabilities:**
    - Collects: hostname, device model & board name, target/architecture, OpenWRT release/version & revision, kernel version, management IP(s), all interface MAC addresses, uptime, inferred role (e.g., presence of active WAN + DHCP server suggests `gateway`, bridge-only + AP radios suggests `ap`), reachability state, and `last_discovered_at`.
+   - Also inspects read-only telemetry capability flags on gateway/router nodes—specifically kernel conntrack accounting (`net.netfilter.nf_conntrack_acct`) and OpenWRT firewall flow offloading (`firewall.@defaults[0].flow_offloading`)—storing them in `node_facts` so downstream epics know what live counters are available.
+   - **Optional User-Confirmed Capability Helper (SSH only):** For SSH-connected nodes where `net.netfilter.nf_conntrack_acct` is disabled (`0`), provides an explicit, user-triggered action (never run silently) to enable it via `sysctl -w net.netfilter.nf_conntrack_acct=1` with an optional checkbox to persist across reboots (`/etc/sysctl.d/99-wrtpulse.conf`), showing the exact commands before execution and offering a copyable manual CLI fallback for `ubus`-only or restricted-user nodes.
 6. **VLAN Setups:**
    - Collects: bridge definitions (`br-lan`, DSA bridges, legacy `swconfig` where present), VLAN IDs (`1–4094`), VLAN labels/interfaces (e.g., `br-lan.10`, `eth0.20`), per-port tagged/untagged/PVID memberships, L3 interface bindings, IPv4/IPv6 subnets/CIDRs, gateway addresses, firewall zone mapping (if readable), and associated DHCP service bindings.
    - Builds a cross-node VLAN view showing which VLAN IDs exist across which OpenWRT nodes and flagging mismatches (e.g., VLAN ID present on main router but missing on an AP trunk).
@@ -119,7 +121,7 @@ Before `wrtpulse` can meaningfully monitor health, correlate syslog events, coll
 - **Embedded SQLite** (pure-Go/CGO-free driver such as `modernc.org/sqlite`, WAL mode) stored in `/data/wrtpulse.db` inside the mounted Docker volume, managed with versioned schema migrations on startup.
 - Core relational entities (all keyed with stable IDs for reuse by future epics):
   - `nodes` (user config, encrypted credentials, transport, role override, scan status)
-  - `node_facts` (discovered hardware/OS/version/MACs)
+  - `node_facts` (discovered hardware/OS/version/MACs + telemetry capability flags such as `nf_conntrack_acct` and `flow_offloading`)
   - `interfaces`, `vlans`, `vlan_ports`
   - `dhcp_servers` (detected OpenWRT-managed, external, relay, and probed DHCP servers with IP/MAC, VLAN/subnet link, source, and `expected` flag)
   - `dhcp_pools` (OpenWRT `dnsmasq`/`odhcpd` ranges, lease times, DHCPv6/RA modes, options, static lease counts)
@@ -132,6 +134,7 @@ Before `wrtpulse` can meaningfully monitor health, correlate syslog events, coll
 - REST endpoints under `/api/v1/`:
   - `GET/POST /api/v1/nodes`, `GET/PUT/DELETE /api/v1/nodes/{id}`
   - `POST /api/v1/nodes/{id}/test`, `POST /api/v1/nodes/{id}/discover`, `POST /api/v1/discovery/run`
+  - `POST /api/v1/nodes/{id}/capabilities/conntrack-acct` (explicit user-confirmed SSH helper to enable `net.netfilter.nf_conntrack_acct=1`, with optional `persist: true` for `/etc/sysctl.d/99-wrtpulse.conf`)
   - `GET /api/v1/environment` (hydrated startup payload containing nodes, VLANs, DHCP, wireless, and topology)
   - `GET /api/v1/vlans`, `GET /api/v1/dhcp`, `PUT /api/v1/dhcp/servers/{id}` (mark expected/notes), `GET /api/v1/wireless`
   - `GET/POST /api/v1/topology/links`, `PUT/DELETE /api/v1/topology/links/{id}`
