@@ -7,8 +7,8 @@ This directory contains the PRDs that define features, architecture decisions, a
 Use zero-padded sequential numbers with kebab-case slugs:
 
 ```text
-docs/prd/0001-core-collection-architecture.md
-docs/prd/0002-dashboard-mvp.md
+docs/prd/0001-environment-discovery-and-topology.md
+docs/prd/0002-syslog-ingestion.md
 docs/prd/0003-alerting-engine.md
 ```
 
@@ -25,4 +25,4 @@ Copy [`TEMPLATE.md`](TEMPLATE.md) when starting a new PRD.
 
 | ID | Title | Status |
 | --- | --- | --- |
-| — | *No PRDs yet — start with `0001-...`* | — |
+| `0001` | [Environment Discovery, Inventory & Network Topology (Epic)](0001-environment-discovery-and-topology.md) | Approved |

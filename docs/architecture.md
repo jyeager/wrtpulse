@@ -61,24 +61,28 @@ flowchart LR
 | --- | --- |
 | `cmd/wrtpulse/` | Go server entrypoint, config/env flags, graceful container shutdown (`SIGTERM`) |
 | `internal/config/` | Configuration loading (mounted config file + environment variables) |
-| `internal/collector/` | Data ingestion: OpenWRT syslog collector (direct UDP/TCP receiver + external syslog server consumers + `logd`/`dnsmasq`/`hostapd`/`netifd`/firewall parsers) and metrics collection adapters |
-| `internal/store/` | Persistent metrics, parsed syslog events, and state storage backed by the mounted Docker volume |
+| `internal/collector/` | Data ingestion: environment discovery adapters (SSH & `ubus` HTTP/HTTPS for nodes, VLANs, DHCP, Wi-Fi, topology), OpenWRT syslog collector (direct receiver + external consumer), and future metrics adapters |
+| `internal/store/` | Embedded SQLite (`/data/wrtpulse.db`, WAL mode) persisting reusable environment metadata (nodes, VLANs, DHCP, Wi-Fi, topology), metrics, and parsed syslog events on the mounted Docker volume |
 | `internal/alert/` | Rule evaluation for metric thresholds and syslog events, deduplication/cooldowns, and notification dispatchers |
 | `internal/api/` | REST/WebSocket endpoints and static serving for the React/TS website |
 | `web/` | React + TypeScript web dashboard |
 | `deploy/` | Multi-stage `Dockerfile`, `docker-compose.yml` (web UI + optional syslog port mappings), and Linux deployment docs/examples |
 
-## Key Decisions Deferred to PRDs
+## Decisions Settled by Approved PRDs
 
-The following areas are intentionally left open until dedicated PRDs are written:
+- **Environment Discovery & Reusable Metadata ([PRD 0001](prd/0001-environment-discovery-and-topology.md)):** Per-node selectable **SSH** and **`ubus` HTTP/HTTPS** transports discover OpenWRT nodes, VLANs, DHCP servers/pools, Wi-Fi networks, and multi-signal inter-node topology (with manual UI overrides). Persisted in **embedded SQLite** (`/data/wrtpulse.db`, encrypted credentials at rest via AES-256-GCM) and hydrated immediately on startup for reuse across all future epics.
 
-1. **Data Sources & Collection Protocols:**
+## Key Decisions Deferred to Future PRDs
+
+The following areas remain open for upcoming PRDs:
+
+1. **Additional Data Sources & Protocols:**
    - **Syslog Data Source (Confirmed — Dual Mode):**
      - *Direct receiver mode:* Built-in UDP/TCP (and optional TLS) listener accepting remote syslog straight from OpenWRT `logd` or forwarded from an upstream syslog server (`rsyslog`/`syslog-ng`).
      - *External syslog server consumer mode:* Connecting to and consuming OpenWRT logs from an existing syslog server on another host (exact integration options—e.g., syslog stream/relay, log-server query/tail API, SSH/file tail, or database/collector protocol—plus hostname/tag filtering and checkpointing/cursoring to avoid re-reading duplicates).
-     - *Parsing & normalization:* RFC 3164 / RFC 5424 handling, router identification, rate limiting, and structured OpenWRT log parsers (`dnsmasq` DHCP leases, `hostapd` Wi-Fi events, `netifd` WAN/interface changes, `dropbear` SSH auth, firewall drops).
-   - **Metrics Collection:** Complementary agentless polling from the Docker container (e.g., `ubus` JSON-RPC over HTTP/HTTPS, SSH, SNMP) vs. an optional lightweight exporter on OpenWRT vs. hybrid.
-2. **Data Model & Retention:** Embedded SQLite vs. other embedded storage inside the mounted volume for both time-series metrics and indexed syslog events, including downsampling and log retention/pruning policies.
-3. **Core Metrics & Dashboard UX:** Interface bandwidth, WAN health/latency, DHCP/connected clients, wireless stations, router CPU/memory/temperature, live syslog/event stream viewer, and real-time refresh (WebSockets/SSE vs. polling).
-4. **Alerting Model:** Metric threshold rules, syslog event/pattern rules (e.g., WAN down, new DHCP device, repeated auth failures, firewall spikes), flapping/cooldown handling, and initial notification integrations.
-5. **Authentication, Networking & Multi-Router Support:** Dashboard login, reverse-proxy compatibility (Caddy/Traefik/Nginx), Docker networking and optional syslog port mapping (`514` vs. non-privileged host ports), and secret/TLS management for router and external syslog server credentials.
+     - *Parsing & normalization:* RFC 3164 / RFC 5424 handling, router identification against discovered nodes from PRD 0001, rate limiting, and structured OpenWRT log parsers (`dnsmasq` DHCP leases, `hostapd` Wi-Fi events, `netifd` WAN/interface changes, `dropbear` SSH auth, firewall drops).
+   - **Telemetry / Metrics Collection:** Continuous metrics polling strategy (reusing PRD 0001's SSH/`ubus` transports vs. SNMP or optional lightweight OpenWRT exporter).
+2. **Time-Series & Log Retention:** Retention windows, downsampling, and pruning policies for high-volume metrics and indexed syslog events in SQLite (or complementary storage if needed).
+3. **Live Monitoring & Dashboard UX:** Interface bandwidth, WAN health/latency, active DHCP leases/connected clients, wireless stations, router CPU/memory/temperature, live syslog/event stream viewer, and real-time refresh (WebSockets/SSE vs. polling).
+4. **Alerting Model:** Metric threshold rules, syslog event/pattern rules (e.g., WAN down, new DHCP device, rogue DHCP server, repeated auth failures, firewall spikes), flapping/cooldown handling, and initial notification integrations.
+5. **Authentication & Reverse-Proxy Networking:** Dashboard login, reverse-proxy compatibility (Caddy/Traefik/Nginx), Docker networking and optional syslog port mapping (`514` vs. non-privileged host ports), and external syslog server credentials/TLS.
