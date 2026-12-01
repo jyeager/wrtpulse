@@ -1,0 +1,108 @@
+package api
+
+import (
+	"encoding/json"
+	"io/fs"
+	"net/http"
+	"path"
+	"strings"
+
+	"github.com/jyeager/wrtpulse/internal/auth"
+	"github.com/jyeager/wrtpulse/internal/store"
+)
+
+// Server wires HTTP routes, PRD 0005 zone/auth middleware, and embedded SPA serving.
+type Server struct {
+	store  *store.Store
+	policy *auth.Policy
+	webFS  fs.FS
+	mux    *http.ServeMux
+}
+
+// NewServer constructs the wrtpulse HTTP handler.
+func NewServer(s *store.Store, policy *auth.Policy, webFS fs.FS) *Server {
+	srv := &Server{
+		store:  s,
+		policy: policy,
+		webFS:  webFS,
+		mux:    http.NewServeMux(),
+	}
+	srv.registerRoutes()
+	return srv
+}
+
+// Handler returns the root http.Handler wrapped with the zone/session middleware.
+func (s *Server) Handler() http.Handler {
+	return s.policy.Wrap(s.mux)
+}
+
+func (s *Server) registerRoutes() {
+	// Minimal unauthenticated health probe (zero network/version leakage).
+	s.mux.HandleFunc("GET /api/v1/health", s.handleHealth)
+
+	// Auth status endpoint (safe for both internal and external callers to know zone & login state).
+	s.mux.HandleFunc("GET /api/v1/auth/me", s.handleAuthMe)
+
+	// Environment & Node Read endpoints (PRD 0001 + PRD 0005 RequireRead).
+	s.mux.Handle("GET /api/v1/environment", s.policy.RequireRead(http.HandlerFunc(s.handleGetEnvironment)))
+	s.mux.Handle("GET /api/v1/nodes", s.policy.RequireRead(http.HandlerFunc(s.handleListNodes)))
+	s.mux.Handle("GET /api/v1/nodes/{id}", s.policy.RequireRead(http.HandlerFunc(s.handleGetNode)))
+
+	// Node Mutation endpoints (strictly RequireAdmin + CSRF protection).
+	s.mux.Handle("POST /api/v1/nodes", s.policy.RequireAdmin(http.HandlerFunc(s.handleCreateNode)))
+	s.mux.Handle("PUT /api/v1/nodes/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handleUpdateNode)))
+	s.mux.Handle("DELETE /api/v1/nodes/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handleDeleteNode)))
+
+	// Embedded React SPA (external unauthenticated requests gated to /login).
+	if s.webFS != nil {
+		s.mux.Handle("/", s.spaHandler())
+	}
+}
+
+func (s *Server) spaHandler() http.Handler {
+	fileServer := http.FileServer(http.FS(s.webFS))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			writeError(w, http.StatusNotFound, "endpoint not found")
+			return
+		}
+
+		// Gate external unauthenticated browser traffic before serving app data routes.
+		rc := auth.FromContext(r.Context())
+		cleanPath := path.Clean("/" + r.URL.Path)
+		isStaticAsset := strings.HasPrefix(cleanPath, "/assets/") || cleanPath == "/favicon.svg" || cleanPath == "/manifest.webmanifest"
+		if rc.Zone == auth.ZoneExternal && !rc.Authenticated && !isStaticAsset && cleanPath != "/login" {
+			http.Redirect(w, r, "/login", http.StatusFound)
+			return
+		}
+
+		trimmed := strings.TrimPrefix(cleanPath, "/")
+		if trimmed != "" {
+			if f, err := s.webFS.Open(trimmed); err == nil {
+				_ = f.Close()
+				fileServer.ServeHTTP(w, r)
+				return
+			}
+		}
+
+		// SPA fallback to index.html for client-side React Router routes.
+		indexBytes, err := fs.ReadFile(s.webFS, "index.html")
+		if err != nil {
+			writeError(w, http.StatusNotFound, "frontend bundle not built")
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(indexBytes)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}

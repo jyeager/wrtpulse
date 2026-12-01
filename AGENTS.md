@@ -42,12 +42,18 @@ This repository is built iteratively from Product Requirements Documents:
 
 ## Build, Test & Lint Commands
 
-> **Status:** Application code has not been scaffolded yet. Update this section with exact commands as soon as `go.mod`, `web/package.json`, `Dockerfile`, or a `Makefile` is introduced.
-
-- **Backend:** *(TBD — e.g. `go test ./...`, `go vet ./...`)*
-- **Frontend:** *(TBD — e.g. lint, typecheck, build, test)*
-- **Docker (Linux):** *(TBD — e.g. `docker compose build`, `docker compose up`)*
-- **Full verification:** *(TBD)*
+- **Backend (Go):**
+  - Vet & test: `go vet ./... && go test ./...`
+  - Build binary (embeds `web/dist`): `go build -o bin/wrtpulse ./cmd/wrtpulse`
+  - Run local dev server: `go run ./cmd/wrtpulse` (listens on `:8080`, stores data in `./data`)
+- **Frontend (React + TypeScript in `web/`):**
+  - Install: `cd web && npm ci`
+  - Dev server (proxies `/api` & `/auth` to `localhost:8080`): `cd web && npm run dev`
+  - Typecheck & tests: `cd web && npm run typecheck && npm test`
+  - Production build: `cd web && npm run build`
+- **Docker (Linux):**
+  - Build & run: `docker compose -f deploy/docker-compose.yml up --build`
+- **Full verification:** `make test && make build`
 
 ## Operational Guardrails
 

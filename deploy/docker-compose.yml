@@ -1,0 +1,30 @@
+services:
+  wrtpulse:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: wrtpulse
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+      # Optional direct syslog listener (PRD 0004 — disabled by default in wrtpulse):
+      # Standard port 514 mapping (or use 5514:5514 for rootless Docker):
+      # - "514:5514/udp"
+      # - "514:5514/tcp"
+    environment:
+      WRTPULSE_LISTEN_ADDR: ":8080"
+      WRTPULSE_DATA_DIR: "/data"
+      # Optional: specify a master encryption key (otherwise auto-generated at /data/.master.key)
+      # WRTPULSE_SECRET_KEY: ""
+      # Optional: trusted reverse proxy IP(s), e.g. primary OpenWRT WAN router LAN IP
+      # WRTPULSE_TRUSTED_PROXIES: "192.168.1.1"
+    volumes:
+      - wrtpulse_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  wrtpulse_data:

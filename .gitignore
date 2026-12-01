@@ -1,6 +1,6 @@
 # Binaries & build artifacts
 bin/
-dist/
+/dist/
 *.exe
 *.exe~
 *.dll
@@ -15,7 +15,8 @@ coverage.html
 
 # Node / Frontend
 node_modules/
-web/dist/
+web/dist/*
+!web/dist/.gitkeep
 web/build/
 web/.vite/
 *.tsbuildinfo

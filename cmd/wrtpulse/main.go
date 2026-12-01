@@ -1,0 +1,110 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/jyeager/wrtpulse/internal/api"
+	"github.com/jyeager/wrtpulse/internal/auth"
+	"github.com/jyeager/wrtpulse/internal/config"
+	"github.com/jyeager/wrtpulse/internal/crypto"
+	"github.com/jyeager/wrtpulse/internal/seed"
+	"github.com/jyeager/wrtpulse/internal/store"
+	"github.com/jyeager/wrtpulse/web"
+)
+
+func main() {
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	slog.SetDefault(logger)
+
+	if err := run(logger); err != nil {
+		logger.Error("wrtpulse exited with error", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(logger *slog.Logger) error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+
+	cipher, err := crypto.LoadOrCreateMasterKey(cfg.DataDir, cfg.SecretKey)
+	if err != nil {
+		return err
+	}
+
+	st, err := store.Open(ctx, cfg.DBPath, cipher)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if closeErr := st.Close(); closeErr != nil {
+			logger.Warn("failed to close sqlite store", "err", closeErr)
+		}
+	}()
+
+	seedRes, err := seed.ApplyFile(ctx, cfg.SeedFile, st, os.Getenv)
+	if err != nil {
+		return err
+	}
+	if seedRes.Imported > 0 || seedRes.Skipped > 0 {
+		logger.Info("applied seed config", "file", cfg.SeedFile, "imported", seedRes.Imported, "skipped", seedRes.Skipped)
+	}
+
+	// Instant startup hydration from persisted SQLite metadata (PRD 0001).
+	env, err := st.LoadEnvironment(ctx)
+	if err != nil {
+		return err
+	}
+	logger.Info("hydrated environment on startup",
+		"nodes", len(env.Nodes),
+		"vlans", len(env.VLANs),
+		"dhcp_servers", len(env.DHCPServers),
+		"wireless_vifs", len(env.WirelessVIFs),
+		"topology_devices", len(env.TopologyDevices),
+		"topology_links", len(env.TopologyLinks),
+	)
+
+	webFS, err := web.DistFS()
+	if err != nil {
+		return err
+	}
+
+	policy := auth.NewPolicy(st, cfg.TrustedProxies, cfg.InternalCIDRs)
+	apiSrv := api.NewServer(st, policy, webFS)
+
+	httpSrv := &http.Server{
+		Addr:              cfg.ListenAddr,
+		Handler:           apiSrv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		logger.Info("wrtpulse HTTP server listening", "addr", cfg.ListenAddr, "data_dir", cfg.DataDir)
+		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	select {
+	case <-ctx.Done():
+		logger.Info("received shutdown signal, draining HTTP server")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		return httpSrv.Shutdown(shutdownCtx)
+	case err := <-errCh:
+		return err
+	}
+}

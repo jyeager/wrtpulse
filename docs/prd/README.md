@@ -30,3 +30,14 @@ Copy [`TEMPLATE.md`](TEMPLATE.md) when starting a new PRD.
 | `0003` | [Overall System Metrics, Per-Node Telemetry & External Connections Map (Epic)](0003-system-and-node-metrics.md) | Approved |
 | `0004` | [Syslog Ingestion, Log Explorer & Unified Multi-Channel Alerting (Epic)](0004-syslog-ingestion-and-alerting.md) | Approved |
 | `0005` | [Authentication, External Access & OpenWRT Reverse Proxy Deployment (Epic)](0005-auth-and-reverse-proxy.md) | Approved |
+
+## Recommended Implementation Order
+
+To avoid retrofitting auth/zone middleware across dozens of routes while respecting data dependencies (PRD 0005 relies on PRD 0001's discovered VLAN CIDRs and gateway SSH transport):
+
+1. **Phase 1 — Foundation + Auth Middleware Skeleton (`PRD 0001 M1` + `PRD 0005 M1`):** Go + React/TS (Material Design 3, mobile-responsive, Dark Mode) Linux Docker skeleton, SQLite migrations & AES-256-GCM secret storage in `/data`, seed config loader, `LoadEnvironment` hydration, Node CRUD, and the zone/auth HTTP middleware contract (`TrustedProxy` → `ZoneClassifier` → `RequireRead`/`RequireAdmin` + `/api/v1/auth/me`).
+2. **Phase 2 — Complete PRD 0001 (Environment Discovery & Progressive Topology):** SSH & `ubus` transports, node/VLAN/DHCP/Wi-Fi discovery, unmanaged/"dumb" topology devices, and the 3-level Simplified → Expanded → Zoomed-In Topology UI.
+3. **Phase 3 — Complete PRD 0005 (OAuth/OIDC, Break-Glass Admin, Kiosk & OpenWRT Reverse Proxy):** OIDC + GitHub OAuth allowlist, internal-only break-glass admin, Kiosk display mode, and primary WAN OpenWRT `nginx-ssl` + Let's Encrypt + `ddns-scripts` deployment.
+4. **Phase 4 — PRD 0002 (Connected Devices & WAN Path):** Multi-MAC/IP devices, bundled & updatable offline MAC manufacturer DB, 5-minute sync + activity hooks, age-based archiving, multi-criteria search, on-demand live traffic, and on-demand WAN path highlighting.
+5. **Phase 5 — PRD 0003 (System & Node Metrics + External Connections Map):** 30s batched polling, multi-target WAN latency (`1.1.1.1`/`8.8.8.8`), tiered SQLite retention, per-node metrics, and on-demand External Connections List + minimal offline World Map (`.mmdb` GeoIP + 2-minute gray fade).
+6. **Phase 6 — PRD 0004 (Syslog Ingestion & Unified Alerting):** Direct UDP/TCP listener (off by default), external per-node SSH log tailing, SQLite FTS5 Log Explorer + Warnings/Errors surfacing, query-to-rule builder, and Discord/Pushover/ntfy/Webhook alerting (wiring PRD 0005 cert/DDNS alerts into the unified alert bus).

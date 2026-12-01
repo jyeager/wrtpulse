@@ -1,0 +1,28 @@
+# Optional startup seed file for wrtpulse (copy to /data/nodes.yaml).
+# Supports ${ENV_VAR} expansion so secrets never need to be stored inline.
+# Existing nodes and manual UI edits are never overwritten on subsequent restarts.
+nodes:
+  - display_name: Primary Gateway
+    host: 192.168.1.1
+    transport: ssh
+    port: 22
+    username: root
+    auth_method: password
+    password: "${WRTPULSE_GW_PASSWORD}"
+    role_override: gateway
+    tags:
+      - primary
+      - wan
+    notes: Main WAN-facing OpenWRT router
+
+  - display_name: Office AP
+    host: 192.168.1.2
+    transport: ubus
+    port: 443
+    use_tls: true
+    tls_skip_verify: true
+    username: root
+    password: "${WRTPULSE_AP_PASSWORD}"
+    role_override: ap
+    tags:
+      - wifi
