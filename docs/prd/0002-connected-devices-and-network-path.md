@@ -54,10 +54,12 @@ Today, getting a complete picture across a multi-node OpenWRT network requires h
      - **Manual Merge & Split (Primary):** Users can select two or more devices in the UI and **Merge** them into a single logical device (retaining all MACs, IPs, earliest `first_seen_at`, latest `last_seen_at`, and user metadata), and can **Split** any linked MAC back out into its own standalone device at any time.
      - **Safe Auto-Link Suggestions:** When two distinct MACs share a high-confidence non-generic hostname (e.g., identical static DHCP host alias or unique hostname like `john-thinkpad` seen on both wired and wireless, excluding generic names like `localhost`, `android`, `iPhone`, `ESP_*`), `wrtpulse` surfaces a **"Suggested Merge"** prompt in the UI (and optionally supports an opt-in auto-merge rule for matching static DHCP reservation aliases) so collisions never silently corrupt device identity.
    - **Roll-Up State:** A multi-interface logical device is `online` if **any** linked interface is `online`, displays all active connection types/VLANs/IPs (e.g., `Wired + Wireless`), computes `first_seen_at = min(interface.first_seen_at)`, and `last_seen_at = max(interface.last_seen_at)`.
-2. **Automatic Enrichment & User Metadata:**
+2. **Offline MAC Address Manufacturer Database & Automatic Enrichment:**
    - Automatically resolves **hostname(s)** from OpenWRT DHCP leases, static DHCP host entries (`uci dhcp.@host`), and local DNS/host hints when available.
-   - Performs **offline local MAC OUI vendor lookup** (bundled IEEE OUI database inside the binary/container—zero outbound internet requests) per MAC interface.
-   - Detects and badges **locally-administered / randomized MAC addresses** (second least-significant bit of first octet set).
+   - **Offline MAC Manufacturer Lookup (24/28/36-bit Prefix Matching):** Ships with a **bundled baseline offline IEEE OUI / Wireshark `manuf` database** embedded in the container so manufacturer identification (e.g., Apple, Espressif, Synology, Intel, Raspberry Pi) works out of the box with **zero outbound internet requests**.
+     - Performs longest-prefix matching across **MA-S (36-bit)** → **MA-M (28-bit)** → **MA-L / OUI (24-bit)** blocks so smaller IoT/embedded vendors resolve accurately instead of showing generic "IEEE Registration Authority".
+     - Supports **updating or overriding the offline MAC database** in `/data/oui/` (surviving container upgrades): users can either trigger an explicit opt-in **Download Latest Free OUI/Manuf DB** in Settings or **upload a local IEEE CSV / Wireshark `manuf` file** via the Web UI. Updating hot-reloads the in-memory lookup table without restarting Docker and automatically re-resolves previously unknown manufacturers on stored `device_interfaces`.
+   - Detects and badges **locally-administered / randomized MAC addresses** (second least-significant bit of first octet set), distinguishing randomized MACs from unknown manufacturer prefixes.
    - Users can assign a custom **nickname**, **category/icon** (e.g., phone, laptop, server, IoT, camera, TV, printer, network, other), **archive exemption flag**, and **notes** per logical device; all user metadata persists across syncs, merges, offline/archived transitions, and container restarts.
 
 ### 5.2 Connection, VLAN, Wireless & Addressing Details
@@ -142,7 +144,7 @@ Today, getting a complete picture across a multi-node OpenWRT network requires h
       - **Wi-Fi Network / Band:** Multi-select SSIDs and bands (`2.4 GHz`, `5 GHz`, `6 GHz`).
       - **OpenWRT Node:** Filter by edge OpenWRT node the device is attached to.
       - **Addressing Mode:** `DHCP Dynamic`, `DHCP Static`, `Static Manual`, `External DHCP`.
-      - **Device Attributes:** Category/type, randomized-MAC only, multi-MAC devices only.
+      - **Device Attributes:** Manufacturer/vendor (from offline MAC DB), category/type, randomized-MAC only, multi-MAC devices only.
       - **Time Window:** First seen within (e.g., 24h / 7d / 30d) or last active within a chosen window.
     - Filter state syncs cleanly to URL query params so filtered views are bookmarkable/shareable, with a one-click **"Clear Filters"** reset.
 14. **Device Detail Drawer / Page:**
@@ -181,7 +183,7 @@ Today, getting a complete picture across a multi-node OpenWRT network requires h
 - On container startup, `wrtpulse` immediately loads persisted devices, interfaces, and addresses from SQLite alongside PRD 0001's environment metadata.
 
 ### API Surface
-- `GET /api/v1/devices` — Multi-criteria search & filtering (`q`, `status`, `include_archived`, `connection_type`, `vlan_id`, `ssid`, `band`, `node_id`, `address_mode`, `category`, `randomized_mac`, `multi_mac`, `first_seen_after`, `last_seen_after`, `sort`, `order`)
+- `GET /api/v1/devices` — Multi-criteria search & filtering (`q`, `status`, `include_archived`, `connection_type`, `vlan_id`, `ssid`, `band`, `node_id`, `address_mode`, `vendor`, `category`, `randomized_mac`, `multi_mac`, `first_seen_after`, `last_seen_after`, `sort`, `order`)
 - `GET /api/v1/devices/{id}` — Full logical device detail with all linked interfaces, IPs, DHCP leases, and computed path summary
 - `PATCH /api/v1/devices/{id}` — Update `custom_name`, `category`, `notes`, `archive_exempt`, or manual `archive`/`unarchive`
 - `POST /api/v1/devices/merge` — Merge multiple device IDs into one target logical device
@@ -190,15 +192,18 @@ Today, getting a complete picture across a multi-node OpenWRT network requires h
 - `GET /api/v1/devices/{id}/path` — Ordered hop-by-hop OpenWRT topology path(s) to WAN with node/link IDs for main Topology graph highlighting
 - `GET /api/v1/devices/{id}/traffic/stream` — WebSocket or SSE endpoint streaming live RX/TX traffic samples only while connected
 - `POST /api/v1/devices/sync` — Trigger immediate reconciliation sync
+- `GET /api/v1/oui/status` — Reports active offline MAC manufacturer DB source (`bundled` vs. `/data/oui/`), entry count, and last-updated timestamp
+- `POST /api/v1/oui/download` — Explicit user-confirmed download of the latest public IEEE OUI / Wireshark `manuf` database into `/data/oui/` with validation, hot-reload, and backfill of previously unknown vendors
+- `POST /api/v1/oui/upload` — Upload a local IEEE CSV or Wireshark `manuf` file into `/data/oui/` with validation, size limit, hot-reload, and vendor backfill
 - `GET/PUT /api/v1/settings/devices` — Configure sync interval (default `5m`) and archive age threshold(s) (e.g., default `30d`, optional randomized-MAC threshold)
 
 ### Security & Privacy Notes
-- Bundled IEEE OUI vendor table is embedded at build time—no MAC addresses are ever sent to third-party web APIs.
+- Offline MAC manufacturer lookups run strictly against the bundled database or user-managed file in `/data/oui/`—no MAC addresses are ever sent to third-party web APIs. The optional DB refresh downloads only when explicitly triggered by the user and validates file format and size limits.
 - All unit test fixtures for DHCP leases, `iw station dump`, `bridge fdb`, ARP, and conntrack byte counters must use anonymized MACs, hostnames, and RFC 1918/documentation IPs.
 
 ## 7. Epic Breakdown (Suggested Delivery Milestones)
 
-1. **Milestone 1 — Multi-MAC Device Schema, OUI Lookup, Archiving & Startup Hydration:** SQLite migrations (`devices`, `device_interfaces`, `device_addresses`), bundled offline OUI lookup + randomized MAC detector, merge/split repository operations, archive-threshold rules, startup loading, and internal `DeviceActivityIngestor` hook.
+1. **Milestone 1 — Multi-MAC Device Schema, Offline MAC Manufacturer DB, Archiving & Startup Hydration:** SQLite migrations (`devices`, `device_interfaces`, `device_addresses`), bundled 24/28/36-bit offline OUI/manuf lookup trie + `/data/oui/` update/upload & backfill endpoints + randomized MAC detector, merge/split repository operations, archive-threshold rules, startup loading, and internal `DeviceActivityIngestor` hook.
 2. **Milestone 2 — OpenWRT Client & Lease Collectors + 5-Minute Sync Engine:** SSH and `ubus` collectors for wireless stations (`iw`/`hostapd`), DHCP leases + static reservations (`dnsmasq`/`odhcpd`), bridge FDB, and ARP/NDP neighbors; correlation against PRD 0001 VLANs/DHCP/Wi-Fi; 5-minute reconciliation, offline drop-off, and age-based auto-archiving.
 3. **Milestone 3 — Multi-Criteria Search API & Network Path-to-WAN Resolver:** Indexed multi-criteria query engine, edge attachment attribution (excluding inter-node trunk ports), multi-interface path traversal over PRD 0001's topology to the gateway WAN, and merge suggestion heuristics.
 4. **Milestone 4 — On-Demand Live Traffic Sampler & Stream:** Targeted per-device RX/TX sampler (`iw station get` for Wi-Fi, gateway conntrack/counter support for wired) with strict start-on-select / stop-on-disconnect lifecycle over WebSocket/SSE.
@@ -206,7 +211,8 @@ Today, getting a complete picture across a multi-node OpenWRT network requires h
 
 ## 8. Acceptance Criteria
 
-- [ ] Connected wired and wireless devices across all registered OpenWRT nodes are automatically discovered with hostname(s), MAC address(es), OUI vendor, randomized-MAC badge, connection type (`wired`/`wireless`), VLAN, IP address(es), and Wi-Fi SSID + signal/band/rates (when wireless).
+- [ ] Connected wired and wireless devices across all registered OpenWRT nodes are automatically discovered with hostname(s), MAC address(es), offline manufacturer/vendor name (supporting 24/28/36-bit OUI/MA-M/MA-S blocks), randomized-MAC badge, connection type (`wired`/`wireless`), VLAN, IP address(es), and Wi-Fi SSID + signal/band/rates (when wireless).
+- [ ] The offline MAC manufacturer database works out of the box via the bundled baseline DB and supports hot-reloading an updated database in `/data/oui/` (via opt-in download or UI upload) without restarting the container, automatically backfilling previously unknown vendors.
 - [ ] Multiple MAC addresses and IPv4/IPv6 addresses can be tied to a single logical device (via UI merge/split and safe merge suggestions), rolling up online status, earliest `first_seen_at`, and latest `last_seen_at` cleanly.
 - [ ] DHCP vs. static addressing is accurately identified, with `lease_start_at` and `lease_end_at` shown for OpenWRT DHCP leases and clear indicators for static IPs and external DHCP servers.
 - [ ] `first_seen_at` persists permanently across disconnects, merges, archiving, and restarts, and `last_seen_at` reflects actual device communication rather than stale lease entries.
