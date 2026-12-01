@@ -35,6 +35,7 @@ This repository is built iteratively from Product Requirements Documents:
   - Keep code idiomatic (`gofmt`), wrap errors with context (`fmt.Errorf("...: %w", err)`), avoid hidden global state, and write table-driven unit tests for core logic.
 - **Frontend (React + TypeScript):**
   - Use TypeScript strict mode; avoid `any` and `@ts-ignore`.
+  - Follow **Google Material Design 3 (M3)** conventions, build **mobile-first responsive** layouts (adaptive navigation and card/table breakpoints for phone, tablet, desktop, and kiosk), and support **Light & Dark themes** via M3 tokens across all UI components, charts, topology, and map views.
   - Keep components small, accessible, and decoupled from raw transport details.
 - **OpenWRT Constraints:**
   - `wrtpulse` runs off-router on a Linux Docker host; keep any router-side interaction lightweight and respectful of low CPU/RAM/flash routers.

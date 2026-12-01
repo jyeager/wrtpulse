@@ -12,7 +12,8 @@
 2. **Lightweight & Self-Contained:** The Go backend serves the compiled frontend assets directly alongside the API, collectors (syslog ingestion and metrics), storage, and alerting engine—no external database or multi-service stack required out of the box.
 3. **Flexible Syslog Ingestion:** Works standalone by receiving OpenWRT's native remote syslog (`logd`) directly with zero extra router packages, *or* integrates with an existing external syslog server on another host by connecting to and consuming OpenWRT logs from it.
 4. **Router-Friendly (Runs Off-Router):** Because `wrtpulse` runs on a Linux Docker host rather than on the router itself, CPU, RAM, and flash overhead on OpenWRT stays minimal.
-5. **PRD-Driven Iteration:** Build incrementally around clear, scoped PRDs rather than locking in premature abstractions.
+5. **Mobile-Friendly Material Design 3 & Dark Mode:** Deliver a responsive, touch-friendly Google Material Design 3 web UI with first-class Light and Dark themes across phones, tablets, desktops, and always-on wallboards.
+6. **PRD-Driven Iteration:** Build incrementally around clear, scoped PRDs rather than locking in premature abstractions.
 
 ## High-Level System Overview
 
@@ -65,8 +66,21 @@ flowchart LR
 | `internal/store/` | Embedded SQLite (`/data/wrtpulse.db`, WAL mode) persisting reusable environment metadata (nodes, VLANs, DHCP, Wi-Fi, topology), metrics, and parsed syslog events on the mounted Docker volume |
 | `internal/alert/` | Rule evaluation for metric thresholds and syslog events, deduplication/cooldowns, and notification dispatchers |
 | `internal/api/` | REST/WebSocket endpoints and static serving for the React/TS website |
-| `web/` | React + TypeScript web dashboard |
+| `web/` | React + TypeScript web dashboard (Google Material Design 3, mobile-first responsive layout, Light/Dark themes) |
 | `deploy/` | Multi-stage `Dockerfile`, `docker-compose.yml` (web UI + optional syslog port mappings), and Linux deployment docs/examples |
+
+## Frontend UI & Visual Design Standards
+
+- **Design System (Google Material Design 3 / M3):**
+  - Follow Material Design 3 guidelines across layout, spacing, typography, elevation/tonal surfaces, Material Symbols iconography, and standard Material React components (Top App Bar, Navigation Bar/Rail/Drawer, Cards, Filter Chips, Data Tables, Dialogs, Bottom Sheets, Snackbars).
+  - Use semantic M3 color roles (`surface`, `surface-container`, `primary`, `secondary`, `on-surface`, plus accessible `error`, `warning`, and `success` tones for WAN/node health, syslog severities, and alert badges).
+- **Mobile-Friendly Responsive Design:**
+  - **Adaptive Navigation:** Bottom Navigation Bar (for top-level sections like Overview, Devices, Topology, Logs) + slide-out Navigation Drawer on compact/mobile viewports; Navigation Rail on tablets; collapsible Sidebar on desktop; minimal-chrome Kiosk mode (`?kiosk=1`) for always-on displays.
+  - **Mobile-Adapted Data Views:** Dense multi-column tables (Devices, VLANs, Syslog Explorer, External Connections, Alert History) automatically switch to touch-friendly stacked Material Cards or condensed priority columns on small screens; detail side drawers adapt into full-screen modal sheets on mobile.
+  - **Touch & Mobile Polish:** Minimum `48×48px` touch targets for interactive controls, pinch-to-zoom and drag-to-pan support on the Topology graph and Offline World Map, responsive charts, and mobile-friendly meta tags (`viewport`, dynamic `theme-color`, add-to-home-screen manifest support).
+- **Dark Mode (First-Class):**
+  - Support **`System`** (follows `prefers-color-scheme`), **`Light`**, and **`Dark`** modes with an easily accessible theme toggle in the Top App Bar and Settings, persisted locally and applied before first paint to prevent light-mode flash.
+  - All data visualizations—time-series traffic/latency charts, Topology graph, Offline World Map (including fading-to-gray external connections), and severity-highlighted Log Explorer rows—must consume M3 theme tokens so Dark Mode remains high-contrast and comfortable on both phones and always-on monitors.
 
 ## Decisions Settled by Approved PRDs
 
