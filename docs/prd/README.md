@@ -27,3 +27,4 @@ Copy [`TEMPLATE.md`](TEMPLATE.md) when starting a new PRD.
 | --- | --- | --- |
 | `0001` | [Environment Discovery, Inventory & Network Topology (Epic)](0001-environment-discovery-and-topology.md) | Approved |
 | `0002` | [Connected Devices Inventory & Network Path to WAN (Epic)](0002-connected-devices-and-network-path.md) | Approved |
+| `0003` | [Overall System Metrics, Per-Node Telemetry & External Connections Map (Epic)](0003-system-and-node-metrics.md) | Approved |
