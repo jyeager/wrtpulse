@@ -29,3 +29,4 @@ Copy [`TEMPLATE.md`](TEMPLATE.md) when starting a new PRD.
 | `0002` | [Connected Devices Inventory & Network Path to WAN (Epic)](0002-connected-devices-and-network-path.md) | Approved |
 | `0003` | [Overall System Metrics, Per-Node Telemetry & External Connections Map (Epic)](0003-system-and-node-metrics.md) | Approved |
 | `0004` | [Syslog Ingestion, Log Explorer & Unified Multi-Channel Alerting (Epic)](0004-syslog-ingestion-and-alerting.md) | Approved |
+| `0005` | [Authentication, External Access & OpenWRT Reverse Proxy Deployment (Epic)](0005-auth-and-reverse-proxy.md) | Approved |
