@@ -8,24 +8,27 @@ import (
 	"strings"
 
 	"github.com/jyeager/wrtpulse/internal/auth"
+	"github.com/jyeager/wrtpulse/internal/discovery"
 	"github.com/jyeager/wrtpulse/internal/store"
 )
 
-// Server wires HTTP routes, PRD 0005 zone/auth middleware, and embedded SPA serving.
+// Server wires HTTP routes, PRD 0005 zone/auth middleware, discovery service, and embedded SPA serving.
 type Server struct {
-	store  *store.Store
-	policy *auth.Policy
-	webFS  fs.FS
-	mux    *http.ServeMux
+	store     *store.Store
+	policy    *auth.Policy
+	discovery *discovery.Service
+	webFS     fs.FS
+	mux       *http.ServeMux
 }
 
 // NewServer constructs the wrtpulse HTTP handler.
-func NewServer(s *store.Store, policy *auth.Policy, webFS fs.FS) *Server {
+func NewServer(s *store.Store, policy *auth.Policy, disc *discovery.Service, webFS fs.FS) *Server {
 	srv := &Server{
-		store:  s,
-		policy: policy,
-		webFS:  webFS,
-		mux:    http.NewServeMux(),
+		store:     s,
+		policy:    policy,
+		discovery: disc,
+		webFS:     webFS,
+		mux:       http.NewServeMux(),
 	}
 	srv.registerRoutes()
 	return srv
@@ -43,15 +46,41 @@ func (s *Server) registerRoutes() {
 	// Auth status endpoint (safe for both internal and external callers to know zone & login state).
 	s.mux.HandleFunc("GET /api/v1/auth/me", s.handleAuthMe)
 
-	// Environment & Node Read endpoints (PRD 0001 + PRD 0005 RequireRead).
+	// Environment & Inventory Read endpoints (PRD 0001 + PRD 0005 RequireRead).
 	s.mux.Handle("GET /api/v1/environment", s.policy.RequireRead(http.HandlerFunc(s.handleGetEnvironment)))
 	s.mux.Handle("GET /api/v1/nodes", s.policy.RequireRead(http.HandlerFunc(s.handleListNodes)))
 	s.mux.Handle("GET /api/v1/nodes/{id}", s.policy.RequireRead(http.HandlerFunc(s.handleGetNode)))
+	s.mux.Handle("GET /api/v1/vlans", s.policy.RequireRead(http.HandlerFunc(s.handleListVLANs)))
+	s.mux.Handle("GET /api/v1/dhcp", s.policy.RequireRead(http.HandlerFunc(s.handleListDHCP)))
+	s.mux.Handle("GET /api/v1/wireless", s.policy.RequireRead(http.HandlerFunc(s.handleListWireless)))
+	s.mux.Handle("GET /api/v1/changes", s.policy.RequireRead(http.HandlerFunc(s.handleListChanges)))
+	s.mux.Handle("GET /api/v1/topology/devices", s.policy.RequireRead(http.HandlerFunc(s.handleListTopologyDevices)))
+	s.mux.Handle("GET /api/v1/topology/links", s.policy.RequireRead(http.HandlerFunc(s.handleListTopologyLinks)))
 
-	// Node Mutation endpoints (strictly RequireAdmin + CSRF protection).
+	// Mutation & Discovery Action endpoints (strictly RequireAdmin + CSRF protection).
 	s.mux.Handle("POST /api/v1/nodes", s.policy.RequireAdmin(http.HandlerFunc(s.handleCreateNode)))
 	s.mux.Handle("PUT /api/v1/nodes/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handleUpdateNode)))
+	s.mux.Handle("PUT /api/v1/nodes/{id}/ports", s.policy.RequireAdmin(http.HandlerFunc(s.handleUpdateNodePorts)))
+	s.mux.Handle("PUT /api/v1/nodes/{id}/icon", s.policy.RequireAdmin(http.HandlerFunc(s.handleUpdateNodeIcon)))
 	s.mux.Handle("DELETE /api/v1/nodes/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handleDeleteNode)))
+	s.mux.Handle("POST /api/v1/nodes/{id}/test", s.policy.RequireAdmin(http.HandlerFunc(s.handleTestNode)))
+	s.mux.Handle("POST /api/v1/nodes/{id}/discover", s.policy.RequireAdmin(http.HandlerFunc(s.handleDiscoverNode)))
+	s.mux.Handle("POST /api/v1/nodes/{id}/capabilities/conntrack-acct", s.policy.RequireAdmin(http.HandlerFunc(s.handleEnableConntrackAcct)))
+	s.mux.Handle("POST /api/v1/discovery/run", s.policy.RequireAdmin(http.HandlerFunc(s.handleDiscoverAll)))
+
+	s.mux.Handle("PUT /api/v1/vlans/{id}/trust", s.policy.RequireAdmin(http.HandlerFunc(s.handleUpdateVLANTrust)))
+	s.mux.Handle("PUT /api/v1/dhcp/servers/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handleUpdateDHCPServer)))
+
+	s.mux.Handle("POST /api/v1/topology/devices", s.policy.RequireAdmin(http.HandlerFunc(s.handleCreateTopologyDevice)))
+	s.mux.Handle("PUT /api/v1/topology/devices/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handleUpdateTopologyDevice)))
+	s.mux.Handle("DELETE /api/v1/topology/devices/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handleDeleteTopologyDevice)))
+
+	s.mux.Handle("POST /api/v1/topology/links", s.policy.RequireAdmin(http.HandlerFunc(s.handleCreateTopologyLink)))
+	s.mux.Handle("PUT /api/v1/topology/links/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handleUpdateTopologyLink)))
+	s.mux.Handle("DELETE /api/v1/topology/links/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handleDeleteTopologyLink)))
+	s.mux.Handle("POST /api/v1/topology/links/{id}/insert-device", s.policy.RequireAdmin(http.HandlerFunc(s.handleInsertIntermediateDevice)))
+	s.mux.Handle("PUT /api/v1/topology/layout", s.policy.RequireAdmin(http.HandlerFunc(s.handleSaveTopologyLayout)))
+	s.mux.Handle("DELETE /api/v1/topology/layout", s.policy.RequireAdmin(http.HandlerFunc(s.handleClearTopologyLayout)))
 
 	// Embedded React SPA (external unauthenticated requests gated to /login).
 	if s.webFS != nil {
@@ -85,7 +114,6 @@ func (s *Server) spaHandler() http.Handler {
 			}
 		}
 
-		// SPA fallback to index.html for client-side React Router routes.
 		indexBytes, err := fs.ReadFile(s.webFS, "index.html")
 		if err != nil {
 			writeError(w, http.StatusNotFound, "frontend bundle not built")

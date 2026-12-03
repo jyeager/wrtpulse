@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Alert,
@@ -6,7 +6,11 @@ import {
   Button,
   Card,
   CardContent,
+  Chip,
   CircularProgress,
+  List,
+  ListItem,
+  ListItemText,
   Stack,
   Typography,
 } from '@mui/material';
@@ -16,32 +20,50 @@ import DnsOutlinedIcon from '@mui/icons-material/DnsOutlined';
 import WifiOutlinedIcon from '@mui/icons-material/WifiOutlined';
 import HubOutlinedIcon from '@mui/icons-material/HubOutlined';
 import AddIcon from '@mui/icons-material/Add';
+import RefreshIcon from '@mui/icons-material/Refresh';
 
-import { api, EnvironmentSnapshot } from '../api/client';
+import { api, EnvironmentChange, EnvironmentSnapshot } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 
 export function OverviewPage() {
   const navigate = useNavigate();
+  const { auth } = useAuth();
+  const canEdit = auth?.can_edit ?? false;
+
   const [env, setEnv] = useState<EnvironmentSnapshot | null>(null);
+  const [changes, setChanges] = useState<EnvironmentChange[]>([]);
   const [loading, setLoading] = useState(true);
+  const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    api
-      .getEnvironment()
-      .then((data) => {
-        if (active) setEnv(data);
-      })
-      .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : 'Failed to load environment');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+  const load = useCallback(async () => {
+    try {
+      setError(null);
+      const [envData, chgData] = await Promise.all([api.getEnvironment(), api.listChanges()]);
+      setEnv(envData);
+      setChanges(chgData.changes);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load environment');
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const handleRescan = async () => {
+    setScanning(true);
+    try {
+      await api.discoverAll();
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to rescan environment');
+    } finally {
+      setScanning(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -60,19 +82,26 @@ export function OverviewPage() {
     { label: 'VLANs', value: env?.vlans.length ?? 0, icon: <LanOutlinedIcon color="primary" />, to: '/vlans' },
     { label: 'DHCP Servers', value: env?.dhcp_servers.length ?? 0, icon: <DnsOutlinedIcon color="primary" />, to: '/dhcp' },
     { label: 'Wi-Fi Networks', value: env?.wireless_vifs.length ?? 0, icon: <WifiOutlinedIcon color="primary" />, to: '/wireless' },
-    { label: 'Topology Links', value: env?.topology_links.length ?? 0, icon: <HubOutlinedIcon color="primary" />, to: '/topology' },
+    { label: 'Topology Links', value: (env?.topology_links ?? []).filter((l) => !l.suppressed).length, icon: <HubOutlinedIcon color="primary" />, to: '/topology' },
   ];
 
   return (
     <Stack spacing={3}>
-      <Box>
-        <Typography variant="h5" gutterBottom>
-          Environment Overview
-        </Typography>
-        <Typography variant="body2" color="text.secondary">
-          Hydrated from persistent SQLite storage on startup.
-        </Typography>
-      </Box>
+      <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} spacing={1.5}>
+        <Box>
+          <Typography variant="h5" gutterBottom>
+            Environment Overview
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            Hydrated from persistent SQLite storage on startup.
+          </Typography>
+        </Box>
+        {canEdit && (env?.nodes.length ?? 0) > 0 && (
+          <Button variant="outlined" startIcon={<RefreshIcon />} disabled={scanning} onClick={() => void handleRescan()}>
+            {scanning ? 'Rescanning...' : 'Rescan Environment'}
+          </Button>
+        )}
+      </Stack>
 
       {(env?.nodes.length ?? 0) === 0 && (
         <Alert
@@ -123,6 +152,27 @@ export function OverviewPage() {
           </Card>
         ))}
       </Box>
+
+      {changes.length > 0 && (
+        <Card>
+          <CardContent>
+            <Typography variant="h6" gutterBottom>
+              Recent Environment Drift &amp; Changes
+            </Typography>
+            <List dense disablePadding>
+              {changes.slice(0, 8).map((ch) => (
+                <ListItem key={ch.id} divider disableGutters>
+                  <ListItemText
+                    primary={ch.summary}
+                    secondary={new Date(ch.detected_at).toLocaleString()}
+                  />
+                  <Chip size="small" variant="outlined" label={ch.change_type} />
+                </ListItem>
+              ))}
+            </List>
+          </CardContent>
+        </Card>
+      )}
     </Stack>
   );
 }

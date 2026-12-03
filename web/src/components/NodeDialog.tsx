@@ -42,6 +42,7 @@ export function NodeDialog({ open, editing, onClose, onSave }: NodeDialogProps) 
   const [password, setPassword] = useState('');
   const [sshKey, setSSHKey] = useState('');
   const [roleOverride, setRoleOverride] = useState('');
+  const [portCount, setPortCount] = useState('');
   const [tagsRaw, setTagsRaw] = useState('');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -62,6 +63,7 @@ export function NodeDialog({ open, editing, onClose, onSave }: NodeDialogProps) 
       setPassword('');
       setSSHKey('');
       setRoleOverride(editing.role_override ?? '');
+      setPortCount(editing.port_count ? String(editing.port_count) : '');
       setTagsRaw(editing.tags.join(', '));
       setNotes(editing.notes ?? '');
     } else {
@@ -76,6 +78,7 @@ export function NodeDialog({ open, editing, onClose, onSave }: NodeDialogProps) 
       setPassword('');
       setSSHKey('');
       setRoleOverride('');
+      setPortCount('');
       setTagsRaw('');
       setNotes('');
     }
@@ -97,6 +100,7 @@ export function NodeDialog({ open, editing, onClose, onSave }: NodeDialogProps) 
     setSubmitting(true);
     try {
       const parsedPort = Number.parseInt(port, 10);
+      const parsedPortCount = Number.parseInt(portCount, 10);
       const tags = tagsRaw
         .split(',')
         .map((t) => t.trim())
@@ -112,6 +116,7 @@ export function NodeDialog({ open, editing, onClose, onSave }: NodeDialogProps) 
         username: username.trim() || 'root',
         auth_method: transport === 'ubus' ? 'password' : authMethod,
         role_override: roleOverride,
+        port_count: Number.isNaN(parsedPortCount) ? 0 : Math.max(0, parsedPortCount),
         tags,
         notes: notes.trim(),
       };
@@ -259,7 +264,7 @@ export function NodeDialog({ open, editing, onClose, onSave }: NodeDialogProps) 
               />
             )}
 
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 120px 1fr' }, gap: 2 }}>
               <FormControl fullWidth>
                 <InputLabel id="role-override-label">Role Override</InputLabel>
                 <Select
@@ -276,6 +281,15 @@ export function NodeDialog({ open, editing, onClose, onSave }: NodeDialogProps) 
                   <MenuItem value="other">Other</MenuItem>
                 </Select>
               </FormControl>
+              <TextField
+                label="Physical Ports"
+                type="number"
+                placeholder="5"
+                value={portCount}
+                onChange={(e) => setPortCount(e.target.value)}
+                inputProps={{ min: 0, max: 64 }}
+                fullWidth
+              />
               <TextField
                 label="Tags"
                 placeholder="wan, upstairs"

@@ -24,6 +24,14 @@ describe('wrtpulse App shell', () => {
             ),
           );
         }
+        if (url.includes('/api/v1/changes')) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ changes: [] }), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          );
+        }
         return Promise.resolve(
           new Response(
             JSON.stringify({

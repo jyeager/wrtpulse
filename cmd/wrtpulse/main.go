@@ -14,6 +14,7 @@ import (
 	"github.com/jyeager/wrtpulse/internal/auth"
 	"github.com/jyeager/wrtpulse/internal/config"
 	"github.com/jyeager/wrtpulse/internal/crypto"
+	"github.com/jyeager/wrtpulse/internal/discovery"
 	"github.com/jyeager/wrtpulse/internal/seed"
 	"github.com/jyeager/wrtpulse/internal/store"
 	"github.com/jyeager/wrtpulse/web"
@@ -81,7 +82,14 @@ func run(logger *slog.Logger) error {
 	}
 
 	policy := auth.NewPolicy(st, cfg.TrustedProxies, cfg.InternalCIDRs)
-	apiSrv := api.NewServer(st, policy, webFS)
+	disc := discovery.NewService(st, logger)
+	if rawInterval := os.Getenv("WRTPULSE_DRIFT_REFRESH_INTERVAL"); rawInterval != "" {
+		if d, parseErr := time.ParseDuration(rawInterval); parseErr == nil && d > 0 {
+			logger.Info("periodic environment drift refresh enabled", "interval", d.String())
+			disc.StartPeriodicRefresh(ctx, d)
+		}
+	}
+	apiSrv := api.NewServer(st, policy, disc, webFS)
 
 	httpSrv := &http.Server{
 		Addr:              cfg.ListenAddr,

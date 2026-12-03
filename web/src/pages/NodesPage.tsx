@@ -5,8 +5,14 @@ import {
   Button,
   Card,
   CardContent,
+  Checkbox,
   Chip,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControlLabel,
   IconButton,
   Paper,
   Snackbar,
@@ -27,6 +33,10 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import KeyOutlinedIcon from '@mui/icons-material/KeyOutlined';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import RefreshIcon from '@mui/icons-material/Refresh';
+import NetworkCheckIcon from '@mui/icons-material/NetworkCheck';
+import SpeedIcon from '@mui/icons-material/Speed';
+import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
 
 import { api, NodeInput, OpenWRTNode } from '../api/client';
 import { NodeDialog } from '../components/NodeDialog';
@@ -40,10 +50,17 @@ export function NodesPage() {
 
   const [nodes, setNodes] = useState<OpenWRTNode[]>([]);
   const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [scanningAll, setScanningAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<OpenWRTNode | null>(null);
   const [snack, setSnack] = useState<string | null>(null);
+
+  // Explicit user-confirmed conntrack accounting enablement modal (PRD 0001 + PRD 0002).
+  const [conntrackNode, setConntrackNode] = useState<OpenWRTNode | null>(null);
+  const [persistSysctl, setPersistSysctl] = useState(true);
+  const [enablingConntrack, setEnablingConntrack] = useState(false);
 
   const loadNodes = useCallback(async () => {
     try {
@@ -66,10 +83,74 @@ export function NodesPage() {
       await api.updateNode(editing.id, input);
       setSnack(`Updated ${input.display_name}`);
     } else {
-      await api.createNode(input);
-      setSnack(`Added ${input.display_name}`);
+      const created = await api.createNode(input);
+      setSnack(`Added ${created.display_name} — click Discover to pull VLANs, DHCP & Wi-Fi`);
     }
     await loadNodes();
+  };
+
+  const handleTest = async (node: OpenWRTNode) => {
+    setBusyId(node.id);
+    try {
+      const res = await api.testNode(node.id);
+      if (res.reachable) {
+        setSnack(
+          `Connected to ${res.hostname || node.display_name} (${res.release_version || 'OpenWRT'}) in ${res.latency_ms}ms`,
+        );
+      } else {
+        setError(`Test failed for ${node.display_name}: ${res.error || 'unreachable'}`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Connection test failed');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDiscover = async (node: OpenWRTNode) => {
+    setBusyId(node.id);
+    setError(null);
+    try {
+      const res = await api.discoverNode(node.id);
+      const warnNote = res.warnings.length > 0 ? ` (${res.warnings.length} warning(s))` : '';
+      setSnack(`Discovered ${node.display_name} in ${res.duration_ms}ms${warnNote}`);
+      await loadNodes();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Discovery failed for ${node.display_name}`);
+      await loadNodes();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDiscoverAll = async () => {
+    setScanningAll(true);
+    setError(null);
+    try {
+      const res = await api.discoverAll();
+      const okCount = res.results.filter((r) => r.status === 'ok').length;
+      setSnack(`Environment rescan finished: ${okCount}/${res.results.length} nodes discovered`);
+      await loadNodes();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Rescan failed');
+    } finally {
+      setScanningAll(false);
+    }
+  };
+
+  const handleEnableConntrack = async () => {
+    if (!conntrackNode) return;
+    setEnablingConntrack(true);
+    try {
+      await api.enableConntrackAcct(conntrackNode.id, persistSysctl);
+      setSnack(`Enabled nf_conntrack_acct on ${conntrackNode.display_name}`);
+      setConntrackNode(null);
+      await loadNodes();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to enable conntrack accounting');
+    } finally {
+      setEnablingConntrack(false);
+    }
   };
 
   const handleDelete = async (node: OpenWRTNode) => {
@@ -97,6 +178,40 @@ export function NodesPage() {
     }
   };
 
+  const renderCapabilities = (node: OpenWRTNode) => (
+    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap mt={0.5}>
+      {node.facts?.nf_conntrack_acct === true && (
+        <Chip size="small" color="success" variant="outlined" icon={<SpeedIcon />} label="Conntrack Acct" />
+      )}
+      {node.facts?.nf_conntrack_acct === false && (
+        <Chip
+          size="small"
+          color="warning"
+          variant="outlined"
+          icon={<SpeedIcon />}
+          label="Enable Conntrack Acct"
+          onClick={canEdit ? () => setConntrackNode(node) : undefined}
+        />
+      )}
+      {node.facts?.flow_offloading === true && (
+        <Tooltip title="OpenWRT Flow Offloading is active; offloaded wired flows may bypass netfilter byte counters">
+          <Chip size="small" color="info" variant="outlined" label="Flow Offload" />
+        </Tooltip>
+      )}
+      {(node.facts?.warnings?.length ?? 0) > 0 && (
+        <Tooltip title={node.facts?.warnings.join(' | ') ?? ''}>
+          <Chip
+            size="small"
+            color="warning"
+            variant="outlined"
+            icon={<WarningAmberOutlinedIcon />}
+            label={`${node.facts?.warnings.length} warning(s)`}
+          />
+        </Tooltip>
+      )}
+    </Stack>
+  );
+
   return (
     <Stack spacing={2.5}>
       <Stack
@@ -108,25 +223,36 @@ export function NodesPage() {
         <Box>
           <Typography variant="h5">OpenWRT Nodes</Typography>
           <Typography variant="body2" color="text.secondary">
-            Manage registered OpenWRT routers and access points (SSH or ubus HTTP/HTTPS).
+            Manage registered OpenWRT routers and access points (SSH or ubus HTTP/HTTPS) and run environment discovery.
           </Typography>
         </Box>
-        <Tooltip title={canEdit ? '' : 'Sign in as Admin to add or edit nodes'}>
-          <span>
+        <Stack direction="row" spacing={1}>
+          {canEdit && nodes.length > 0 && (
             <Button
-              variant="contained"
-              startIcon={canEdit ? <AddIcon /> : <LockOutlinedIcon />}
-              disabled={!canEdit}
-              onClick={() => {
-                setEditing(null);
-                setDialogOpen(true);
-              }}
-              fullWidth={isMobile}
+              variant="outlined"
+              startIcon={<RefreshIcon />}
+              disabled={scanningAll}
+              onClick={() => void handleDiscoverAll()}
             >
-              Add Node
+              {scanningAll ? 'Scanning...' : 'Rescan All'}
             </Button>
-          </span>
-        </Tooltip>
+          )}
+          <Tooltip title={canEdit ? '' : 'Sign in as Admin to add or edit nodes'}>
+            <span>
+              <Button
+                variant="contained"
+                startIcon={canEdit ? <AddIcon /> : <LockOutlinedIcon />}
+                disabled={!canEdit}
+                onClick={() => {
+                  setEditing(null);
+                  setDialogOpen(true);
+                }}
+              >
+                Add Node
+              </Button>
+            </span>
+          </Tooltip>
+        </Stack>
       </Stack>
 
       {error && <Alert severity="error">{error}</Alert>}
@@ -171,26 +297,35 @@ export function NodesPage() {
                     <Typography variant="body2" color="text.secondary">
                       {node.host}:{node.port} ({node.transport.toUpperCase()})
                     </Typography>
+                    {node.facts?.model && (
+                      <Typography variant="caption" color="text.secondary">
+                        {node.facts.model} · OpenWRT {node.facts.release_version}
+                      </Typography>
+                    )}
                   </Box>
                   <Chip size="small" label={node.status} color={statusColor(node.status)} />
                 </Stack>
-                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap mb={1.5}>
-                  {node.role_override && <Chip size="small" variant="outlined" label={node.role_override} />}
-                  <Chip size="small" variant="outlined" label={`source: ${node.source}`} />
-                  {(node.has_password || node.has_ssh_key) && (
-                    <Chip
-                      size="small"
-                      variant="outlined"
-                      icon={<KeyOutlinedIcon />}
-                      label={node.has_ssh_key ? 'SSH key' : 'Password'}
-                    />
-                  )}
-                </Stack>
+                {node.last_error && (
+                  <Alert severity="error" sx={{ mb: 1, py: 0 }}>
+                    {node.last_error}
+                  </Alert>
+                )}
+                {renderCapabilities(node)}
                 {canEdit && (
-                  <Stack direction="row" spacing={1} justifyContent="flex-end">
+                  <Stack direction="row" spacing={1} justifyContent="flex-end" mt={1.5} flexWrap="wrap" useFlexGap>
+                    <Button size="small" disabled={busyId === node.id} onClick={() => void handleTest(node)}>
+                      Test
+                    </Button>
                     <Button
                       size="small"
-                      startIcon={<EditOutlinedIcon />}
+                      variant="outlined"
+                      disabled={busyId === node.id}
+                      onClick={() => void handleDiscover(node)}
+                    >
+                      {busyId === node.id ? 'Working...' : 'Discover'}
+                    </Button>
+                    <Button
+                      size="small"
                       onClick={() => {
                         setEditing(node);
                         setDialogOpen(true);
@@ -198,12 +333,7 @@ export function NodesPage() {
                     >
                       Edit
                     </Button>
-                    <Button
-                      size="small"
-                      color="error"
-                      startIcon={<DeleteOutlineIcon />}
-                      onClick={() => void handleDelete(node)}
-                    >
+                    <Button size="small" color="error" onClick={() => void handleDelete(node)}>
                       Remove
                     </Button>
                   </Stack>
@@ -217,11 +347,10 @@ export function NodesPage() {
           <Table>
             <TableHead>
               <TableRow>
-                <TableCell>Node</TableCell>
+                <TableCell>Node &amp; Hardware</TableCell>
                 <TableCell>Host &amp; Transport</TableCell>
                 <TableCell>Role</TableCell>
-                <TableCell>Credentials</TableCell>
-                <TableCell>Status</TableCell>
+                <TableCell>Status &amp; Capabilities</TableCell>
                 <TableCell align="right">Actions</TableCell>
               </TableRow>
             </TableHead>
@@ -232,6 +361,15 @@ export function NodesPage() {
                     <Typography variant="body2" fontWeight={600}>
                       {node.display_name}
                     </Typography>
+                    {node.facts?.model ? (
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        {node.facts.model} · OpenWRT {node.facts.release_version || 'unknown'}
+                      </Typography>
+                    ) : (
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        Not discovered yet
+                      </Typography>
+                    )}
                     {node.tags.length > 0 && (
                       <Stack direction="row" spacing={0.5} mt={0.5}>
                         {node.tags.map((tag) => (
@@ -244,28 +382,49 @@ export function NodesPage() {
                     <Typography variant="body2">
                       {node.host}:{node.port}
                     </Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      {node.transport.toUpperCase()}
-                      {node.transport === 'ubus' && node.use_tls ? ' (HTTPS)' : ''} · {node.username}
-                    </Typography>
+                    <Stack direction="row" spacing={0.5} alignItems="center" mt={0.25}>
+                      <Typography variant="caption" color="text.secondary">
+                        {node.transport.toUpperCase()}
+                        {node.transport === 'ubus' && node.use_tls ? ' (HTTPS)' : ''} · {node.username}
+                      </Typography>
+                      {(node.has_password || node.has_ssh_key) && <KeyOutlinedIcon fontSize="inherit" color="action" />}
+                    </Stack>
                   </TableCell>
                   <TableCell>{node.role_override || node.facts?.inferred_role || 'Auto'}</TableCell>
                   <TableCell>
-                    {node.has_ssh_key ? (
-                      <Chip size="small" variant="outlined" icon={<KeyOutlinedIcon />} label="SSH key" />
-                    ) : node.has_password ? (
-                      <Chip size="small" variant="outlined" icon={<KeyOutlinedIcon />} label="Password" />
-                    ) : (
-                      <Typography variant="caption" color="text.secondary">
-                        Not set
+                    <Chip size="small" label={node.status} color={statusColor(node.status)} />
+                    {node.last_error && (
+                      <Typography variant="caption" color="error" display="block" mt={0.5}>
+                        {node.last_error}
                       </Typography>
                     )}
-                  </TableCell>
-                  <TableCell>
-                    <Chip size="small" label={node.status} color={statusColor(node.status)} />
+                    {renderCapabilities(node)}
                   </TableCell>
                   <TableCell align="right">
-                    <Tooltip title={canEdit ? 'Edit node' : 'Admin required'}>
+                    <Tooltip title="Test connection">
+                      <span>
+                        <IconButton
+                          aria-label={`Test ${node.display_name}`}
+                          disabled={!canEdit || busyId === node.id}
+                          onClick={() => void handleTest(node)}
+                        >
+                          <NetworkCheckIcon />
+                        </IconButton>
+                      </span>
+                    </Tooltip>
+                    <Tooltip title="Run discovery now">
+                      <span>
+                        <IconButton
+                          aria-label={`Discover ${node.display_name}`}
+                          color="primary"
+                          disabled={!canEdit || busyId === node.id}
+                          onClick={() => void handleDiscover(node)}
+                        >
+                          <RefreshIcon />
+                        </IconButton>
+                      </span>
+                    </Tooltip>
+                    <Tooltip title="Edit node">
                       <span>
                         <IconButton
                           aria-label={`Edit ${node.display_name}`}
@@ -279,7 +438,7 @@ export function NodesPage() {
                         </IconButton>
                       </span>
                     </Tooltip>
-                    <Tooltip title={canEdit ? 'Delete node' : 'Admin required'}>
+                    <Tooltip title="Delete node">
                       <span>
                         <IconButton
                           aria-label={`Delete ${node.display_name}`}
@@ -306,9 +465,48 @@ export function NodesPage() {
         onSave={handleSave}
       />
 
+      {/* Explicit user-confirmed SSH conntrack accounting modal */}
+      <Dialog open={Boolean(conntrackNode)} onClose={() => setConntrackNode(null)} fullWidth maxWidth="sm">
+        <DialogTitle>Enable Wired Traffic Accounting (`nf_conntrack_acct`)</DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={2}>
+            <Typography variant="body2">
+              Enabling <code>net.netfilter.nf_conntrack_acct=1</code> on <strong>{conntrackNode?.display_name}</strong> allows wired per-device live traffic counters with minimal router overhead.
+            </Typography>
+            <Paper variant="outlined" sx={{ p: 1.5, fontFamily: 'monospace', fontSize: 12.5 }}>
+              sysctl -w net.netfilter.nf_conntrack_acct=1
+              {persistSysctl && (
+                <>
+                  <br />
+                  printf &apos;net.netfilter.nf_conntrack_acct=1\n&apos; &gt; /etc/sysctl.d/99-wrtpulse.conf
+                </>
+              )}
+            </Paper>
+            {conntrackNode?.transport === 'ssh' ? (
+              <FormControlLabel
+                control={<Checkbox checked={persistSysctl} onChange={(e) => setPersistSysctl(e.target.checked)} />}
+                label="Persist across reboots (/etc/sysctl.d/99-wrtpulse.conf)"
+              />
+            ) : (
+              <Alert severity="info">
+                This node uses <code>ubus</code> transport. Copy and run the command above via SSH on the router directly.
+              </Alert>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2 }}>
+          <Button onClick={() => setConntrackNode(null)}>Cancel</Button>
+          {conntrackNode?.transport === 'ssh' && (
+            <Button variant="contained" disabled={enablingConntrack} onClick={() => void handleEnableConntrack()}>
+              {enablingConntrack ? 'Enabling...' : 'Enable on Router'}
+            </Button>
+          )}
+        </DialogActions>
+      </Dialog>
+
       <Snackbar
         open={Boolean(snack)}
-        autoHideDuration={3500}
+        autoHideDuration={4000}
         onClose={() => setSnack(null)}
         message={snack}
       />

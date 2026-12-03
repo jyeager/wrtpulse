@@ -95,12 +95,12 @@ func (s *Store) CreateNode(ctx context.Context, in NodeInput) (Node, error) {
 INSERT INTO nodes (
 	id, display_name, host, transport, port, use_tls, tls_skip_verify,
 	username, auth_method, password_enc, ssh_key_enc, role_override,
-	tags_json, notes, source, status, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+	port_count, icon, tags_json, notes, source, status, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
 		id, in.DisplayName, in.Host, string(in.Transport), in.Port,
 		boolToInt(in.UseTLS), boolToInt(in.TLSSkipVerify),
 		in.Username, in.AuthMethod, passwordEnc, sshKeyEnc, in.RoleOverride,
-		string(tagsJSON), in.Notes, in.Source, formatTime(now), formatTime(now),
+		max(0, in.PortCount), strings.TrimSpace(in.Icon), string(tagsJSON), in.Notes, in.Source, formatTime(now), formatTime(now),
 	)
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -118,7 +118,7 @@ func (s *Store) ListNodes(ctx context.Context) ([]Node, error) {
 SELECT
 	id, display_name, host, transport, port, use_tls, tls_skip_verify,
 	username, auth_method, password_enc != '', ssh_key_enc != '',
-	ssh_host_key_fingerprint, role_override, tags_json, notes, source,
+	ssh_host_key_fingerprint, role_override, port_count, icon, tags_json, notes, source,
 	status, last_error, last_discovered_at, created_at, updated_at
 FROM nodes
 ORDER BY created_at ASC, display_name ASC`)
@@ -158,7 +158,7 @@ func (s *Store) GetNode(ctx context.Context, id string) (Node, error) {
 SELECT
 	id, display_name, host, transport, port, use_tls, tls_skip_verify,
 	username, auth_method, password_enc != '', ssh_key_enc != '',
-	ssh_host_key_fingerprint, role_override, tags_json, notes, source,
+	ssh_host_key_fingerprint, role_override, port_count, icon, tags_json, notes, source,
 	status, last_error, last_discovered_at, created_at, updated_at
 FROM nodes WHERE id = ?`, id)
 	n, err := scanNode(row)
@@ -185,7 +185,7 @@ func (s *Store) GetNodeByHost(ctx context.Context, host string) (Node, error) {
 SELECT
 	id, display_name, host, transport, port, use_tls, tls_skip_verify,
 	username, auth_method, password_enc != '', ssh_key_enc != '',
-	ssh_host_key_fingerprint, role_override, tags_json, notes, source,
+	ssh_host_key_fingerprint, role_override, port_count, icon, tags_json, notes, source,
 	status, last_error, last_discovered_at, created_at, updated_at
 FROM nodes WHERE host = ?`, strings.TrimSpace(host))
 	n, err := scanNode(row)
@@ -245,13 +245,16 @@ func (s *Store) UpdateNode(ctx context.Context, id string, in NodeInput) (Node, 
 UPDATE nodes SET
 	display_name = ?, host = ?, transport = ?, port = ?,
 	use_tls = ?, tls_skip_verify = ?, username = ?, auth_method = ?,
-	password_enc = ?, ssh_key_enc = ?, role_override = ?,
+	password_enc = ?, ssh_key_enc = ?, role_override = ?, port_count = ?,
+	icon = CASE WHEN ? != '' THEN ? ELSE icon END,
 	tags_json = ?, notes = ?, updated_at = ?
 WHERE id = ?`,
 		in.DisplayName, in.Host, string(in.Transport), in.Port,
 		boolToInt(in.UseTLS), boolToInt(in.TLSSkipVerify),
 		in.Username, in.AuthMethod, passwordEnc, sshKeyEnc,
-		in.RoleOverride, string(tagsJSON), in.Notes, formatTime(now), id,
+		in.RoleOverride, max(0, in.PortCount),
+		strings.TrimSpace(in.Icon), strings.TrimSpace(in.Icon),
+		string(tagsJSON), in.Notes, formatTime(now), id,
 	)
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -263,9 +266,55 @@ WHERE id = ?`,
 	return s.GetNode(ctx, id)
 }
 
-// DeleteNode removes a node and cascades to its discovered child records.
+// UpdateNodePortCount sets the physical port count for an OpenWRT node from the topology UI.
+func (s *Store) UpdateNodePortCount(ctx context.Context, id string, portCount int) (Node, error) {
+	if portCount < 0 || portCount > 64 {
+		return Node{}, errors.New("port_count must be between 0 and 64")
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE nodes SET port_count = ?, updated_at = ? WHERE id = ?`,
+		portCount, formatTime(time.Now().UTC()), id)
+	if err != nil {
+		return Node{}, fmt.Errorf("update node port_count: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Node{}, ErrNotFound
+	}
+	s.notifyChanged()
+	return s.GetNode(ctx, id)
+}
+
+// UpdateNodeIcon sets or clears (empty string = default) the topology icon key for an OpenWRT node.
+func (s *Store) UpdateNodeIcon(ctx context.Context, id string, icon string) (Node, error) {
+	icon = strings.TrimSpace(icon)
+	if len(icon) > 64 {
+		return Node{}, errors.New("icon name too long")
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE nodes SET icon = ?, updated_at = ? WHERE id = ?`,
+		icon, formatTime(time.Now().UTC()), id)
+	if err != nil {
+		return Node{}, fmt.Errorf("update node icon: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return Node{}, ErrNotFound
+	}
+	s.notifyChanged()
+	return s.GetNode(ctx, id)
+}
+
+// DeleteNode removes a node and cascades to its discovered child records and topology links.
 func (s *Store) DeleteNode(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM nodes WHERE id = ?`, id)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	_, _ = tx.ExecContext(ctx, `
+DELETE FROM topology_links
+WHERE (source_kind = 'node' AND source_id = ?)
+   OR (target_kind = 'node' AND target_id = ?)`, id, id)
+
+	res, err := tx.ExecContext(ctx, `DELETE FROM nodes WHERE id = ?`, id)
 	if err != nil {
 		return fmt.Errorf("delete node: %w", err)
 	}
@@ -275,6 +324,9 @@ func (s *Store) DeleteNode(ctx context.Context, id string) error {
 	}
 	if affected == 0 {
 		return ErrNotFound
+	}
+	if err := tx.Commit(); err != nil {
+		return err
 	}
 	s.notifyChanged()
 	return nil
@@ -326,7 +378,7 @@ func scanNode(sc rowScanner) (Node, error) {
 	if err := sc.Scan(
 		&n.ID, &n.DisplayName, &n.Host, &transport, &n.Port,
 		&useTLS, &tlsSkipVerify, &n.Username, &n.AuthMethod,
-		&hasPass, &hasKey, &n.SSHHostKeyFingerprint, &n.RoleOverride,
+		&hasPass, &hasKey, &n.SSHHostKeyFingerprint, &n.RoleOverride, &n.PortCount, &n.Icon,
 		&tagsJSON, &n.Notes, &n.Source, &n.Status, &n.LastError,
 		&lastDiscoveredAt, &createdAt, &updatedAt,
 	); err != nil {

@@ -14,6 +14,7 @@ import (
 	"github.com/jyeager/wrtpulse/internal/auth"
 	"github.com/jyeager/wrtpulse/internal/config"
 	"github.com/jyeager/wrtpulse/internal/crypto"
+	"github.com/jyeager/wrtpulse/internal/discovery"
 	"github.com/jyeager/wrtpulse/internal/store"
 )
 
@@ -33,10 +34,11 @@ func newTestServer(t *testing.T) (*Server, *store.Store) {
 	trustedProxies, _ := config.ParsePrefixes("192.168.1.1")
 	internalCIDRs, _ := config.ParsePrefixes("127.0.0.0/8,192.168.1.0/24")
 	policy := auth.NewPolicy(s, trustedProxies, internalCIDRs)
+	disc := discovery.NewService(s, nil)
 	webFS := fstest.MapFS{
 		"index.html": {Data: []byte("<html><body>wrtpulse</body></html>")},
 	}
-	return NewServer(s, policy, webFS), s
+	return NewServer(s, policy, disc, webFS), s
 }
 
 func TestHealthAndAuthMe(t *testing.T) {

@@ -2,9 +2,13 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 
 import { AppShell } from './components/AppShell';
 import { AuthProvider } from './context/AuthContext';
+import { DHCPPage } from './pages/DHCPPage';
 import { NodesPage } from './pages/NodesPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
+import { TopologyPage } from './pages/TopologyPage';
+import { VLANsPage } from './pages/VLANsPage';
+import { WirelessPage } from './pages/WirelessPage';
 import { AppThemeProvider } from './theme/theme';
 
 export function AppRoutes() {
@@ -13,46 +17,10 @@ export function AppRoutes() {
       <Routes>
         <Route path="/" element={<OverviewPage />} />
         <Route path="/nodes" element={<NodesPage />} />
-        <Route
-          path="/vlans"
-          element={
-            <PlaceholderPage
-              title="VLANs"
-              phase="Phase 2 — PRD 0001"
-              description="Cross-node DSA/bridge VLAN matrix, port tagging, subnets, and per-VLAN trust toggles."
-            />
-          }
-        />
-        <Route
-          path="/dhcp"
-          element={
-            <PlaceholderPage
-              title="DHCP Servers & Pools"
-              phase="Phase 2 — PRD 0001"
-              description="OpenWRT dnsmasq/odhcpd pool discovery plus external and rogue DHCP server detection."
-            />
-          }
-        />
-        <Route
-          path="/wireless"
-          element={
-            <PlaceholderPage
-              title="Wireless Networks (Wi-Fi)"
-              phase="Phase 2 — PRD 0001"
-              description="Physical radios, SSIDs, bands, channels, VLAN bindings, and 802.11r/mesh visibility."
-            />
-          }
-        />
-        <Route
-          path="/topology"
-          element={
-            <PlaceholderPage
-              title="Network Topology"
-              phase="Phase 2 — PRD 0001"
-              description="Progressive 3-level topology graph (Simplified → Expanded with MoCA/dumb devices, VLAN links & mesh paths → Zoomed-in wired endpoints)."
-            />
-          }
-        />
+        <Route path="/vlans" element={<VLANsPage />} />
+        <Route path="/dhcp" element={<DHCPPage />} />
+        <Route path="/wireless" element={<WirelessPage />} />
+        <Route path="/topology" element={<TopologyPage />} />
         <Route
           path="/devices"
           element={

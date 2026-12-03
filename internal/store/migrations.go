@@ -252,4 +252,23 @@ CREATE TABLE IF NOT EXISTS auth_audit_log (
 );
 `,
 	},
+	{
+		version: 2,
+		name:    "add_node_port_count",
+		sql:     `ALTER TABLE nodes ADD COLUMN port_count INTEGER NOT NULL DEFAULT 0;`,
+	},
+	{
+		version: 3,
+		name:    "add_device_icons_and_topology_layout",
+		sql: `
+ALTER TABLE nodes ADD COLUMN icon TEXT NOT NULL DEFAULT '';
+ALTER TABLE topology_devices ADD COLUMN icon TEXT NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS topology_layout (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	roster_signature TEXT NOT NULL DEFAULT '',
+	positions_json TEXT NOT NULL DEFAULT '{}',
+	updated_at TEXT NOT NULL
+);
+`,
+	},
 }

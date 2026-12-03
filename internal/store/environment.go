@@ -46,6 +46,10 @@ func (s *Store) LoadEnvironment(ctx context.Context) (EnvironmentSnapshot, error
 	if err != nil {
 		return EnvironmentSnapshot{}, err
 	}
+	topoLayout, err := s.GetTopologyLayout(ctx)
+	if err != nil {
+		return EnvironmentSnapshot{}, err
+	}
 
 	return EnvironmentSnapshot{
 		LoadedAt:        time.Now().UTC(),
@@ -57,6 +61,7 @@ func (s *Store) LoadEnvironment(ctx context.Context) (EnvironmentSnapshot, error
 		WirelessVIFs:    vifs,
 		TopologyDevices: topoDevices,
 		TopologyLinks:   topoLinks,
+		TopologyLayout:  topoLayout,
 	}, nil
 }
 
@@ -305,7 +310,7 @@ FROM wireless_vifs ORDER BY ssid ASC, node_id ASC`)
 func (s *Store) ListTopologyDevices(ctx context.Context) ([]TopologyDevice, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id, name, device_type, category, linked_device_id, manufacturer, model,
-       port_count, ip_address, mac_address, location, vlan_ids_json, notes, created_at, updated_at
+       port_count, icon, ip_address, mac_address, location, vlan_ids_json, notes, created_at, updated_at
 FROM topology_devices ORDER BY name ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("list topology_devices: %w", err)
@@ -322,7 +327,7 @@ FROM topology_devices ORDER BY name ASC`)
 		)
 		if err := rows.Scan(
 			&d.ID, &d.Name, &d.DeviceType, &d.Category, &d.LinkedDeviceID,
-			&d.Manufacturer, &d.Model, &d.PortCount, &d.IPAddress,
+			&d.Manufacturer, &d.Model, &d.PortCount, &d.Icon, &d.IPAddress,
 			&d.MACAddress, &d.Location, &vlansJSON, &d.Notes, &createdAt, &updatedAt,
 		); err != nil {
 			return nil, err

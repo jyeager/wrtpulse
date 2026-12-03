@@ -25,6 +25,8 @@ type Node struct {
 	HasSSHKey              bool          `json:"has_ssh_key"`
 	SSHHostKeyFingerprint  string        `json:"ssh_host_key_fingerprint,omitempty"`
 	RoleOverride           string        `json:"role_override,omitempty"`
+	PortCount              int           `json:"port_count"`
+	Icon                   string        `json:"icon,omitempty"`
 	Tags                   []string      `json:"tags"`
 	Notes                  string        `json:"notes,omitempty"`
 	Source                 string        `json:"source"` // "ui" or "seed"
@@ -49,6 +51,8 @@ type NodeInput struct {
 	Password      *string       `json:"password,omitempty"`
 	SSHKey        *string       `json:"ssh_key,omitempty"`
 	RoleOverride  string        `json:"role_override"`
+	PortCount     int           `json:"port_count"`
+	Icon          string        `json:"icon,omitempty"`
 	Tags          []string      `json:"tags"`
 	Notes         string        `json:"notes"`
 	Source        string        `json:"-"`
@@ -179,6 +183,7 @@ type TopologyDevice struct {
 	Manufacturer   string    `json:"manufacturer,omitempty"`
 	Model          string    `json:"model,omitempty"`
 	PortCount      int       `json:"port_count,omitempty"`
+	Icon           string    `json:"icon,omitempty"`
 	IPAddress      string    `json:"ip_address,omitempty"`
 	MACAddress     string    `json:"mac_address,omitempty"`
 	Location       string    `json:"location,omitempty"`
@@ -209,6 +214,20 @@ type TopologyLink struct {
 	UpdatedAt      time.Time `json:"updated_at"`
 }
 
+// TopologyPosition stores a user-dragged (x, y) coordinate for one topology vertex.
+type TopologyPosition struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+// TopologyLayout persists user-arranged map coordinates keyed by the sorted device
+// roster signature so layout automatically resets if a device is added or removed.
+type TopologyLayout struct {
+	RosterSignature string                      `json:"roster_signature"`
+	Positions       map[string]TopologyPosition `json:"positions"`
+	UpdatedAt       time.Time                   `json:"updated_at"`
+}
+
 // EnvironmentSnapshot is the hydrated, reusable environment model loaded on startup
 // and consumed by both the Web UI and downstream epics (Devices, Metrics, Syslog, Auth).
 type EnvironmentSnapshot struct {
@@ -221,6 +240,7 @@ type EnvironmentSnapshot struct {
 	WirelessVIFs    []WirelessVIF    `json:"wireless_vifs"`
 	TopologyDevices []TopologyDevice `json:"topology_devices"`
 	TopologyLinks   []TopologyLink   `json:"topology_links"`
+	TopologyLayout  *TopologyLayout  `json:"topology_layout,omitempty"`
 }
 
 // AuthSettings stores persisted zone/proxy/auth configuration for PRD 0005.
