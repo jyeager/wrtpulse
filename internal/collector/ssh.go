@@ -322,6 +322,17 @@ func (a *SSHAdapter) EnableConntrackAcct(ctx context.Context, node store.Node, c
 	return nil
 }
 
+// RunCommand executes a single command or POSIX shell script over SSH using the
+// node's pinned TOFU host-key fingerprint and credentials.
+func (a *SSHAdapter) RunCommand(ctx context.Context, node store.Node, creds store.NodeCredentials, command string) (string, error) {
+	client, _, err := a.dial(ctx, node, creds)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = client.Close() }()
+	return a.runCmd(ctx, client, command)
+}
+
 func shellSafeIfname(s string) string {
 	var b strings.Builder
 	for _, r := range s {

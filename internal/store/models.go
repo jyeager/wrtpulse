@@ -244,27 +244,258 @@ type EnvironmentSnapshot struct {
 }
 
 // AuthSettings stores persisted zone/proxy/auth configuration for PRD 0005.
+// Encrypted secrets and password hashes are intentionally omitted from JSON serialization.
 type AuthSettings struct {
-	AuthConfigured   bool      `json:"auth_configured"`
-	TrustedProxies   []string  `json:"trusted_proxies"`
-	InternalCIDRs    []string  `json:"internal_cidrs"`
-	UntrustedVLANIDs []int     `json:"untrusted_vlan_ids"`
-	ExternalURL      string    `json:"external_url,omitempty"`
-	SessionIdleSec   int       `json:"session_idle_sec"`
-	SessionMaxSec    int       `json:"session_max_sec"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	AuthConfigured     bool      `json:"auth_configured"`
+	TrustedProxies     []string  `json:"trusted_proxies"`
+	InternalCIDRs      []string  `json:"internal_cidrs"`
+	UntrustedVLANIDs   []int     `json:"untrusted_vlan_ids"`
+	ExternalURL        string    `json:"external_url,omitempty"`
+	SessionIdleSec     int       `json:"session_idle_sec"`
+	SessionMaxSec      int       `json:"session_max_sec"`
+	OIDCEnabled        bool      `json:"oidc_enabled"`
+	OIDCIssuerURL      string    `json:"oidc_issuer_url,omitempty"`
+	OIDCClientID       string    `json:"oidc_client_id,omitempty"`
+	OIDCHasSecret      bool      `json:"oidc_has_secret"`
+	OIDCScopes         string    `json:"oidc_scopes,omitempty"`
+	OIDCGroupsClaim    string    `json:"oidc_groups_claim,omitempty"`
+	GitHubEnabled      bool      `json:"github_enabled"`
+	GitHubClientID     string    `json:"github_client_id,omitempty"`
+	GitHubHasSecret    bool      `json:"github_has_secret"`
+	BreakGlassEnabled  bool      `json:"breakglass_enabled"`
+	BreakGlassUsername string    `json:"breakglass_username,omitempty"`
+	BreakGlassHasPass  bool      `json:"breakglass_has_password"`
+	UpdatedAt          time.Time `json:"updated_at"`
+
+	// Internal decrypted/hashed fields never serialized over HTTP.
+	OIDCClientSecret       string `json:"-"`
+	GitHubClientSecret     string `json:"-"`
+	BreakGlassPasswordHash string `json:"-"`
+}
+
+// AuthSettingsUpdate carries mutable fields from PUT /api/v1/settings/auth.
+// Secret fields use *string so nil preserves the existing encrypted secret while "" clears it.
+type AuthSettingsUpdate struct {
+	TrustedProxies     []string `json:"trusted_proxies"`
+	InternalCIDRs      []string `json:"internal_cidrs"`
+	UntrustedVLANIDs   []int    `json:"untrusted_vlan_ids"`
+	ExternalURL        string   `json:"external_url"`
+	SessionIdleSec     int      `json:"session_idle_sec"`
+	SessionMaxSec      int      `json:"session_max_sec"`
+	OIDCEnabled        bool     `json:"oidc_enabled"`
+	OIDCIssuerURL      string   `json:"oidc_issuer_url"`
+	OIDCClientID       string   `json:"oidc_client_id"`
+	OIDCClientSecret   *string  `json:"oidc_client_secret,omitempty"`
+	OIDCScopes         string   `json:"oidc_scopes"`
+	OIDCGroupsClaim    string   `json:"oidc_groups_claim"`
+	GitHubEnabled      bool     `json:"github_enabled"`
+	GitHubClientID     string   `json:"github_client_id"`
+	GitHubClientSecret *string  `json:"github_client_secret,omitempty"`
+	BreakGlassEnabled  bool     `json:"breakglass_enabled"`
+	BreakGlassUsername string   `json:"breakglass_username"`
+	BreakGlassPassword *string  `json:"breakglass_password,omitempty"`
+}
+
+// AuthAllowlistEntry represents one explicitly permitted external identity or group.
+type AuthAllowlistEntry struct {
+	ID         string    `json:"id"`
+	Provider   string    `json:"provider"`    // "any", "oidc", "github"
+	MatchType  string    `json:"match_type"`  // "email", "subject", "username", "group"
+	MatchValue string    `json:"match_value"` // normalized email, sub, github login, or group
+	Role       string    `json:"role"`        // "viewer" (default) or "admin"
+	Notes      string    `json:"notes,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 
 // AuthSession represents a validated server-side user session.
 type AuthSession struct {
-	TokenHash  string
-	UserEmail  string
-	UserName   string
-	Provider   string
-	Role       string // "admin" or "viewer"
-	CreatedIP  string
-	UserAgent  string
-	CreatedAt  time.Time
-	LastSeenAt time.Time
-	ExpiresAt  time.Time
+	TokenHash  string    `json:"-"`
+	ID         string    `json:"id"` // short non-sensitive prefix of token_hash for display/revocation
+	UserEmail  string    `json:"user_email"`
+	UserName   string    `json:"user_name,omitempty"`
+	Provider   string    `json:"provider"`
+	Role       string    `json:"role"` // "admin" or "viewer"
+	CreatedIP  string    `json:"created_ip,omitempty"`
+	UserAgent  string    `json:"user_agent,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+	LastSeenAt time.Time `json:"last_seen_at"`
+	ExpiresAt  time.Time `json:"expires_at"`
+	Current    bool      `json:"current,omitempty"`
+}
+
+// AuthAuditEntry represents one row in auth_audit_log.
+type AuthAuditEntry struct {
+	ID        string    `json:"id"`
+	TS        time.Time `json:"ts"`
+	EventType string    `json:"event_type"`
+	ClientIP  string    `json:"client_ip,omitempty"`
+	Zone      string    `json:"zone,omitempty"`
+	Actor     string    `json:"actor,omitempty"`
+	Details   string    `json:"details,omitempty"`
+}
+
+// ReverseProxyConfig stores the PRD 0005 OpenWRT Nginx + TLS + DDNS configuration.
+// Sensitive credentials (ACME DNS API tokens, custom PEM private key, DDNS tokens) are
+// stored encrypted at rest and never serialized in API responses.
+type ReverseProxyConfig struct {
+	NodeID           string     `json:"node_id"`
+	DNSHostname      string     `json:"dns_hostname"`
+	ExternalPort     int        `json:"external_port"`
+	UpstreamURL      string     `json:"upstream_url"`
+	TLSMode          string     `json:"tls_mode"` // "acme_dns" or "custom_pem"
+	ACMEStaging      bool       `json:"acme_staging"`
+	ACMEDNSProvider  string     `json:"acme_dns_provider,omitempty"`
+	HasACMEDNSEnv    bool       `json:"has_acme_dns_env"`
+	HasCustomCert    bool       `json:"has_custom_cert"`
+	HasCustomKey     bool       `json:"has_custom_key"`
+	TLSCertExpiresAt *time.Time `json:"tls_cert_expires_at,omitempty"`
+	DDNSEnabled      bool       `json:"ddns_enabled"`
+	DDNSProvider     string     `json:"ddns_provider,omitempty"`
+	DDNSServiceName  string     `json:"ddns_service_name,omitempty"`
+	HasDDNSConfig    bool       `json:"has_ddns_config"`
+	DeployStatus     string     `json:"deploy_status"` // not_deployed, deployed, error, removed
+	LastDeployedAt   *time.Time `json:"last_deployed_at,omitempty"`
+	LastCheckedAt    *time.Time `json:"last_checked_at,omitempty"`
+	LastError        string     `json:"last_error,omitempty"`
+	UpdatedAt        time.Time  `json:"updated_at"`
+
+	// Decrypted secret fields (never serialized over JSON).
+	ACMEDNSEnv    string `json:"-"` // KEY=VALUE lines for acme.sh DNS-01 API
+	CustomCertPEM string `json:"-"`
+	CustomKeyPEM  string `json:"-"`
+	DDNSConfig    string `json:"-"` // JSON map: username, password, domain, lookup_host, update_url
+}
+
+// ReverseProxyConfigUpdate carries mutable fields from PUT /api/v1/reverse-proxy/config.
+type ReverseProxyConfigUpdate struct {
+	NodeID          string  `json:"node_id"`
+	DNSHostname     string  `json:"dns_hostname"`
+	ExternalPort    int     `json:"external_port"`
+	UpstreamURL     string  `json:"upstream_url"`
+	TLSMode         string  `json:"tls_mode"`
+	ACMEStaging     bool    `json:"acme_staging"`
+	ACMEDNSProvider string  `json:"acme_dns_provider"`
+	ACMEDNSEnv      *string `json:"acme_dns_env,omitempty"`
+	CustomCertPEM   *string `json:"custom_cert_pem,omitempty"`
+	CustomKeyPEM    *string `json:"custom_key_pem,omitempty"`
+	DDNSEnabled     bool    `json:"ddns_enabled"`
+	DDNSProvider    string  `json:"ddns_provider"`
+	DDNSServiceName string  `json:"ddns_service_name"`
+	DDNSConfig      *string `json:"ddns_config,omitempty"`
+}
+
+// Device represents a logical connected client device (PRD 0002), owning one or more
+// network interfaces (MACs) and their associated IPv4/IPv6 addresses.
+type Device struct {
+	ID            string            `json:"id"`
+	CustomName    string            `json:"custom_name,omitempty"`
+	DisplayName   string            `json:"display_name"`
+	Category      string            `json:"category"` // phone, laptop, desktop, server, iot, camera, tv, printer, gaming, network, other
+	Notes         string            `json:"notes,omitempty"`
+	Status        string            `json:"status"` // online, offline, archived
+	ArchiveExempt bool              `json:"archive_exempt"`
+	FirstSeenAt   time.Time         `json:"first_seen_at"`
+	LastSeenAt    time.Time         `json:"last_seen_at"`
+	ArchivedAt    *time.Time        `json:"archived_at,omitempty"`
+	CreatedAt     time.Time         `json:"created_at"`
+	UpdatedAt     time.Time         `json:"updated_at"`
+	Interfaces    []DeviceInterface `json:"interfaces"`
+}
+
+// DeviceInterface represents one network interface (keyed by normalized MAC) on a logical Device.
+type DeviceInterface struct {
+	ID              string          `json:"id"`
+	DeviceID        string          `json:"device_id"`
+	MAC             string          `json:"mac"`
+	OUIVendor       string          `json:"oui_vendor,omitempty"`
+	IsRandomizedMAC bool            `json:"is_randomized_mac"`
+	Hostname        string          `json:"hostname,omitempty"`
+	ConnectionType  string          `json:"connection_type"` // wired, wireless, unknown
+	NodeID          string          `json:"node_id,omitempty"`
+	NodeName        string          `json:"node_name,omitempty"`
+	InterfaceName   string          `json:"interface_name,omitempty"`
+	VLANID          int             `json:"vlan_id,omitempty"`
+	VLANName        string          `json:"vlan_name,omitempty"`
+	WirelessVIFID   string          `json:"wireless_vif_id,omitempty"`
+	SSID            string          `json:"ssid,omitempty"`
+	BSSID           string          `json:"bssid,omitempty"`
+	SignalDBm       int             `json:"signal_dbm,omitempty"`
+	Band            string          `json:"band,omitempty"`
+	Channel         string          `json:"channel,omitempty"`
+	TXRateMbps      float64         `json:"tx_rate_mbps,omitempty"`
+	RXRateMbps      float64         `json:"rx_rate_mbps,omitempty"`
+	InactiveMS      int             `json:"inactive_ms,omitempty"`
+	Status          string          `json:"status"` // online, offline
+	FirstSeenAt     time.Time       `json:"first_seen_at"`
+	LastSeenAt      time.Time       `json:"last_seen_at"`
+	LastSyncedAt    time.Time       `json:"last_synced_at"`
+	Addresses       []DeviceAddress `json:"addresses"`
+}
+
+// DeviceAddress represents one IPv4 or IPv6 address associated with a DeviceInterface.
+type DeviceAddress struct {
+	ID                  string     `json:"id"`
+	DeviceInterfaceID   string     `json:"device_interface_id"`
+	IPAddress           string     `json:"ip_address"`
+	IPVersion           int        `json:"ip_version"` // 4 or 6
+	AddressMode         string     `json:"address_mode"` // dhcp_dynamic, dhcp_static, static_manual, external_dhcp, unknown
+	DHCPServerID        string     `json:"dhcp_server_id,omitempty"`
+	LeaseStartAt        *time.Time `json:"lease_start_at,omitempty"`
+	LeaseEndAt          *time.Time `json:"lease_end_at,omitempty"`
+	LeaseStartEstimated bool       `json:"lease_start_estimated"`
+	IsActive            bool       `json:"is_active"`
+	LastSeenAt          time.Time  `json:"last_seen_at"`
+}
+
+// DeviceMergeSuggestion surfaces a safe candidate pair of logical devices that may be the same physical machine.
+type DeviceMergeSuggestion struct {
+	ID          string    `json:"id"`
+	DeviceAID   string    `json:"device_a_id"`
+	DeviceAName string    `json:"device_a_name,omitempty"`
+	DeviceBID   string    `json:"device_b_id"`
+	DeviceBName string    `json:"device_b_name,omitempty"`
+	Reason      string    `json:"reason"`
+	Status      string    `json:"status"` // pending, dismissed, merged
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// DeviceSettings stores configurable sync, archiving, and live traffic polling intervals.
+type DeviceSettings struct {
+	SyncIntervalSec       int       `json:"sync_interval_sec"`
+	ArchiveAfterDays      int       `json:"archive_after_days"`
+	ArchiveRandomizedDays int       `json:"archive_randomized_days"`
+	TrafficPollSec        int       `json:"traffic_poll_sec"`
+	UpdatedAt             time.Time `json:"updated_at"`
+}
+
+// DeviceFilter captures multi-criteria query parameters for GET /api/v1/devices.
+type DeviceFilter struct {
+	Query           string
+	Statuses        []string // online, offline, archived
+	IncludeArchived bool
+	ArchivedOnly    bool
+	ConnectionTypes []string // wired, wireless, unknown
+	VLANIDs         []int
+	SSIDs           []string
+	Bands           []string
+	NodeIDs         []string
+	AddressModes    []string
+	Vendors         []string
+	Categories      []string
+	RandomizedOnly  bool
+	MultiMACOnly    bool
+	FirstSeenAfter  *time.Time
+	LastSeenAfter   *time.Time
+	Sort            string // last_seen, first_seen, name, status
+	Order           string // asc, desc
+}
+
+// DeviceUpdateInput carries mutable user fields for PATCH /api/v1/devices/{id}.
+type DeviceUpdateInput struct {
+	CustomName    *string `json:"custom_name,omitempty"`
+	Category      *string `json:"category,omitempty"`
+	Notes         *string `json:"notes,omitempty"`
+	ArchiveExempt *bool   `json:"archive_exempt,omitempty"`
+	Action        string  `json:"action,omitempty"` // "", "archive", "unarchive"
 }

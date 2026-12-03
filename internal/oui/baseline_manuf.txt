@@ -1,0 +1,218 @@
+# Bundled offline baseline MAC OUI / Wireshark manuf database for wrtpulse (PRD 0002)
+# Supports 24-bit (MA-L), 28-bit (MA-M), and 36-bit (MA-S) prefix blocks.
+# Users can upload or download the full IEEE / Wireshark manuf database in Settings.
+
+# Virtualization / Containers
+00:05:69	VMware	VMware, Inc.
+00:0C:29	VMware	VMware, Inc.
+00:1C:14	VMware	VMware, Inc.
+00:50:56	VMware	VMware, Inc.
+08:00:27	VirtualBox	Oracle VirtualBox
+52:54:00	QEMU	QEMU / KVM Virtual NIC
+BC:24:11	Proxmox	Proxmox Server Solutions GmbH
+00:15:5D	Hyper-V	Microsoft Hyper-V
+
+# Raspberry Pi & SBCs
+B8:27:EB	RaspberryPi	Raspberry Pi Foundation
+DC:A6:32	RaspberryPi	Raspberry Pi Trading Ltd
+E4:5F:01	RaspberryPi	Raspberry Pi Trading Ltd
+28:CD:C1	RaspberryPi	Raspberry Pi Trading Ltd
+D8:3A:DD	RaspberryPi	Raspberry Pi Trading Ltd
+2C:CF:67	RaspberryPi	Raspberry Pi Trading Ltd
+
+# Espressif / IoT / Smart Home
+24:0A:C4	Espressif	Espressif Inc.
+24:6F:28	Espressif	Espressif Inc.
+30:AE:A4	Espressif	Espressif Inc.
+3C:71:BF	Espressif	Espressif Inc.
+40:F5:20	Espressif	Espressif Inc.
+48:3F:DA	Espressif	Espressif Inc.
+5C:CF:7F	Espressif	Espressif Inc.
+7C:9E:BD	Espressif	Espressif Inc.
+84:CC:A8	Espressif	Espressif Inc.
+A4:CF:12	Espressif	Espressif Inc.
+AC:67:B2	Espressif	Espressif Inc.
+BC:DD:C2	Espressif	Espressif Inc.
+C8:2B:96	Espressif	Espressif Inc.
+CC:50:E3	Espressif	Espressif Inc.
+DC:4F:22	Espressif	Espressif Inc.
+EC:FA:BC	Espressif	Espressif Inc.
+F4:CF:A2	Espressif	Espressif Inc.
+00:17:88	PhilipsHue	Signify (Philips Hue)
+EC:B5:FA	PhilipsHue	Signify (Philips Hue)
+18:B4:30	Nest	Google Nest Labs
+64:16:66	Nest	Google Nest Labs
+44:61:32	ecobee	ecobee Inc.
+2C:AA:8E	Wyze	Wyze Labs Inc.
+D0:3F:27	Wyze	Wyze Labs Inc.
+7C:78:B2	Wyze	Wyze Labs Inc.
+A8:48:FA	Shelly	Allterco Robotics (Shelly)
+E8:DB:84	Shelly	Allterco Robotics (Shelly)
+B4:E6:2D	Tuya	Tuya Smart Inc.
+D8:F1:5B	Tuya	Tuya Smart Inc.
+50:02:91	Tuya	Tuya Smart Inc.
+
+# Apple
+00:1C:B3	Apple	Apple, Inc.
+00:25:00	Apple	Apple, Inc.
+14:10:9F	Apple	Apple, Inc.
+28:CF:DA	Apple	Apple, Inc.
+3C:07:54	Apple	Apple, Inc.
+40:A6:D9	Apple	Apple, Inc.
+58:55:CA	Apple	Apple, Inc.
+60:03:08	Apple	Apple, Inc.
+70:56:81	Apple	Apple, Inc.
+78:31:C1	Apple	Apple, Inc.
+8C:85:90	Apple	Apple, Inc.
+A4:83:E7	Apple	Apple, Inc.
+AC:BC:32	Apple	Apple, Inc.
+B8:E8:56	Apple	Apple, Inc.
+C8:2A:14	Apple	Apple, Inc.
+D0:03:4B	Apple	Apple, Inc.
+DC:A9:04	Apple	Apple, Inc.
+E0:AC:CB	Apple	Apple, Inc.
+F0:18:98	Apple	Apple, Inc.
+F4:5C:89	Apple	Apple, Inc.
+
+# Google / Amazon / Sonos / Roku / Ring
+3C:5A:B4	Google	Google, Inc.
+54:60:09	Google	Google, Inc.
+94:EB:2C	Google	Google, Inc.
+A4:77:33	Google	Google, Inc.
+F4:F5:D8	Google	Google, Inc.
+F4:F5:E8	Google	Google, Inc.
+0C:47:C9	Amazon	Amazon Technologies Inc.
+18:74:2E	Amazon	Amazon Technologies Inc.
+34:D2:70	Amazon	Amazon Technologies Inc.
+40:B4:CD	Amazon	Amazon Technologies Inc.
+44:65:0D	Amazon	Amazon Technologies Inc.
+50:DC:E7	Amazon	Amazon Technologies Inc.
+68:37:E9	Amazon	Amazon Technologies Inc.
+74:C2:46	Amazon	Amazon Technologies Inc.
+84:D6:D0	Amazon	Amazon Technologies Inc.
+A0:02:DC	Amazon	Amazon Technologies Inc.
+B4:7C:9C	Amazon	Amazon Technologies Inc.
+F0:F0:A4	Amazon	Amazon Technologies Inc.
+00:0E:58	Sonos	Sonos, Inc.
+5C:AA:FD	Sonos	Sonos, Inc.
+78:28:CA	Sonos	Sonos, Inc.
+94:9F:3E	Sonos	Sonos, Inc.
+B8:E9:37	Sonos	Sonos, Inc.
+00:0D:4B	Roku	Roku, Inc.
+84:EA:ED	Roku	Roku, Inc.
+AC:3A:7A	Roku	Roku, Inc.
+B8:3E:59	Roku	Roku, Inc.
+C8:3A:6B	Roku	Roku, Inc.
+DC:3A:5E	Roku	Roku, Inc.
+24:2B:D6	Ring	Ring LLC
+34:3E:A4	Ring	Ring LLC
+54:E0:19	Ring	Ring LLC
+
+# Networking / Routers / APs / Switches
+00:15:6D	Ubiquiti	Ubiquiti Inc.
+04:18:D6	Ubiquiti	Ubiquiti Inc.
+18:E8:29	Ubiquiti	Ubiquiti Inc.
+24:A4:3C	Ubiquiti	Ubiquiti Inc.
+44:D9:E7	Ubiquiti	Ubiquiti Inc.
+68:72:51	Ubiquiti	Ubiquiti Inc.
+74:83:C2	Ubiquiti	Ubiquiti Inc.
+78:8A:20	Ubiquiti	Ubiquiti Inc.
+80:2A:A8	Ubiquiti	Ubiquiti Inc.
+B4:FB:E4	Ubiquiti	Ubiquiti Inc.
+DC:9F:DB	Ubiquiti	Ubiquiti Inc.
+E0:63:DA	Ubiquiti	Ubiquiti Inc.
+F0:9F:C2	Ubiquiti	Ubiquiti Inc.
+FC:EC:DA	Ubiquiti	Ubiquiti Inc.
+14:CC:20	TP-Link	TP-Link Systems Inc.
+1C:3B:F3	TP-Link	TP-Link Systems Inc.
+50:C7:BF	TP-Link	TP-Link Systems Inc.
+54:AF:97	TP-Link	TP-Link Systems Inc.
+60:E3:27	TP-Link	TP-Link Systems Inc.
+74:DA:88	TP-Link	TP-Link Systems Inc.
+98:DA:C4	TP-Link	TP-Link Systems Inc.
+B0:BE:76	TP-Link	TP-Link Systems Inc.
+C0:25:E9	TP-Link	TP-Link Systems Inc.
+E8:DE:27	TP-Link	TP-Link Systems Inc.
+F4:F2:6D	TP-Link	TP-Link Systems Inc.
+00:14:6C	Netgear	NETGEAR
+20:4E:7F	Netgear	NETGEAR
+28:C6:8E	Netgear	NETGEAR
+44:94:FC	Netgear	NETGEAR
+A0:40:A0	Netgear	NETGEAR
+C0:3F:0E	Netgear	NETGEAR
+E0:46:9A	Netgear	NETGEAR
+94:83:C4	GL.iNet	GL Technologies (Hong Kong) Limited
+00:0C:42	MikroTik	Routerboard.com (MikroTik)
+4C:5E:0C	MikroTik	Routerboard.com (MikroTik)
+64:D1:54	MikroTik	Routerboard.com (MikroTik)
+74:4D:28	MikroTik	Routerboard.com (MikroTik)
+B8:69:F4	MikroTik	Routerboard.com (MikroTik)
+D4:CA:6D	MikroTik	Routerboard.com (MikroTik)
+00:11:32	Synology	Synology Incorporated
+90:09:D0	Synology	Synology Incorporated
+00:08:9B	QNAP	QNAP Systems, Inc.
+24:5E:BE	QNAP	QNAP Systems, Inc.
+
+# PCs / NICs / Silicon
+00:1B:21	Intel	Intel Corporate
+00:1E:67	Intel	Intel Corporate
+00:24:D7	Intel	Intel Corporate
+18:5E:0F	Intel	Intel Corporate
+3C:97:0E	Intel	Intel Corporate
+48:51:B7	Intel	Intel Corporate
+68:05:CA	Intel	Intel Corporate
+7C:7A:91	Intel	Intel Corporate
+8C:8D:28	Intel	Intel Corporate
+A4:4C:C8	Intel	Intel Corporate
+B4:96:91	Intel	Intel Corporate
+D4:3D:7E	Intel	Intel Corporate
+E4:A4:71	Intel	Intel Corporate
+F8:63:3F	Intel	Intel Corporate
+00:E0:4C	Realtek	Realtek Semiconductor Corp.
+52:54:99	Realtek	Realtek Semiconductor Corp.
+00:14:22	Dell	Dell Inc.
+18:03:73	Dell	Dell Inc.
+B8:AC:6F	Dell	Dell Inc.
+D4:BE:D9	Dell	Dell Inc.
+F0:1F:AF	Dell	Dell Inc.
+00:1E:0B	HP	Hewlett Packard
+3C:D9:2B	HP	Hewlett Packard
+B4:B5:2F	HP	Hewlett Packard
+28:D2:44	Lenovo	Lenovo
+54:EE:75	Lenovo	Lenovo
+98:FA:9B	Lenovo	Lenovo
+00:50:F2	Microsoft	Microsoft Corporation
+28:18:78	Microsoft	Microsoft Corporation
+7C:1E:52	Microsoft	Microsoft Corporation
+
+# Mobile / TV / Gaming / Printers / Automotive
+00:16:32	Samsung	Samsung Electronics Co.,Ltd
+34:23:BA	Samsung	Samsung Electronics Co.,Ltd
+5C:0A:5B	Samsung	Samsung Electronics Co.,Ltd
+78:47:1D	Samsung	Samsung Electronics Co.,Ltd
+94:35:0A	Samsung	Samsung Electronics Co.,Ltd
+B4:3A:28	Samsung	Samsung Electronics Co.,Ltd
+CC:07:AB	Samsung	Samsung Electronics Co.,Ltd
+E4:12:1D	Samsung	Samsung Electronics Co.,Ltd
+00:1E:75	LG	LG Electronics
+10:68:3F	LG	LG Electronics
+64:99:5D	LG	LG Electronics
+A8:23:FE	LG	LG Electronics
+00:04:1F	Sony	Sony Interactive Entertainment
+28:0D:FC	Sony	Sony Interactive Entertainment
+78:C8:81	Sony	Sony Corporation
+00:1B:EA	Nintendo	Nintendo Co.,Ltd
+7C:BB:8A	Nintendo	Nintendo Co.,Ltd
+98:B6:E9	Nintendo	Nintendo Co.,Ltd
+E0:0C:7F	Nintendo	Nintendo Co.,Ltd
+00:80:77	Brother	Brother Industries, LTD.
+30:05:5C	Brother	Brother Industries, LTD.
+00:1E:8F	Canon	Canon Inc.
+00:26:AB	Epson	Seiko Epson Corporation
+4C:FC:AA	Tesla	Tesla, Inc.
+
+# Example MA-M (28-bit) and MA-S (36-bit) blocks to exercise longest-prefix matching
+70:B3:D5:00:00:00/36	IEEE-MAS	IEEE Registration Authority (MA-S)
+70:B3:D5:10:00:00/36	SmartSensor	Example MA-S IoT Sensor Vendor
+8C:1F:64:10:00:00/36	EdgeModule	Example MA-S Edge Module Vendor
+00:55:DA:10:00:00/28	MidBlock	Example MA-M Mid-Block Vendor

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Alert,
   Box,
@@ -45,6 +46,7 @@ import RestartAltIcon from '@mui/icons-material/RestartAlt';
 
 import {
   api,
+  DeviceWANPathResult,
   EnvironmentSnapshot,
   OpenWRTNode,
   TopologyDevice,
@@ -226,6 +228,59 @@ export function TopologyPage() {
   const theme = useTheme();
   const { auth } = useAuth();
   const canEdit = auth?.can_edit ?? false;
+  const [searchParams, setSearchParams] = useSearchParams();
+  const highlightDeviceID = searchParams.get('highlightDevice');
+  const [wanPathResult, setWanPathResult] = useState<DeviceWANPathResult | null>(null);
+  const [wanPathIdx, setWanPathIdx] = useState(0);
+
+  useEffect(() => {
+    if (!highlightDeviceID) {
+      setWanPathResult(null);
+      setWanPathIdx(0);
+      return;
+    }
+    let cancelled = false;
+    void api
+      .getDevicePath(highlightDeviceID)
+      .then((res) => {
+        if (!cancelled) {
+          setWanPathResult(res);
+          setWanPathIdx(0);
+          // Automatically expand intermediate dumb devices (MoCA/switches) so wired hops are never hidden.
+          if (res.paths.some((p) => p.highlight_device_ids.length > 0)) {
+            setShowUnmanaged(true);
+          }
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setWanPathResult(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [highlightDeviceID]);
+
+  const activeWANPath = wanPathResult?.paths[wanPathIdx] ?? null;
+  const wanPathVertexKeys = useMemo(() => {
+    if (!activeWANPath) return null;
+    const set = new Set<string>();
+    for (const nid of activeWANPath.highlight_node_ids) set.add(`node:${nid}`);
+    for (const did of activeWANPath.highlight_device_ids) set.add(`topology_device:${did}`);
+    return set;
+  }, [activeWANPath]);
+  const wanPathLinkIDs = useMemo(() => {
+    return new Set<string>(activeWANPath?.highlight_link_ids ?? []);
+  }, [activeWANPath]);
+  const wanPathAltLinkIDs = useMemo(() => {
+    return new Set<string>(activeWANPath?.alternate_link_ids ?? []);
+  }, [activeWANPath]);
+
+  const clearWANPath = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('highlightDevice');
+    setSearchParams(next, { replace: true });
+    setWanPathResult(null);
+  };
 
   const [env, setEnv] = useState<EnvironmentSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
@@ -2160,8 +2215,8 @@ export function TopologyPage() {
           </Paper>
         )}
 
-        {/* Active VLAN / Wi-Fi Filter Indicator Badges (bottom-left of canvas) */}
-        {(hlVLANNum !== null || highlightSSID !== null) && (
+        {/* Active VLAN / Wi-Fi / Device WAN Path Indicator Badges (bottom-left of canvas) */}
+        {(hlVLANNum !== null || highlightSSID !== null || Boolean(wanPathResult)) && (
           <Stack
             direction="row"
             spacing={1}
@@ -2171,6 +2226,41 @@ export function TopologyPage() {
             onPointerDown={(e) => e.stopPropagation()}
             sx={{ position: 'absolute', bottom: 12, left: 12, zIndex: 2 }}
           >
+            {wanPathResult && activeWANPath && (
+              <Paper
+                elevation={3}
+                sx={{
+                  px: 1.5,
+                  py: 0.75,
+                  borderRadius: 999,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 1,
+                  border: 1.5,
+                  borderColor: 'success.main',
+                }}
+              >
+                <Typography variant="caption" fontWeight={700} color="success.main">
+                  WAN Path: {wanPathResult.display_name}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  ({activeWANPath.hops.map((h) => h.label).join(' → ')})
+                </Typography>
+                {wanPathResult.paths.length > 1 && (
+                  <Button
+                    size="small"
+                    variant="text"
+                    sx={{ minWidth: 0, px: 0.75, py: 0, fontSize: 11 }}
+                    onClick={() => setWanPathIdx((i) => (i + 1) % wanPathResult.paths.length)}
+                  >
+                    Switch Iface ({wanPathIdx + 1}/{wanPathResult.paths.length})
+                  </Button>
+                )}
+                <IconButton size="small" sx={{ minWidth: 24, minHeight: 24, p: 0.25 }} onClick={clearWANPath}>
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </Paper>
+            )}
             {hlVLANNum !== null && (
               <Paper
                 elevation={2}
@@ -2335,6 +2425,36 @@ export function TopologyPage() {
                       stroke="transparent"
                       strokeWidth={Math.max(18, totalBundleWidth + 10)}
                     />
+                    {/* On-demand Device WAN Path primary / alternate mesh highlight halo */}
+                    {((edge.rawLink && wanPathLinkIDs.has(edge.rawLink.id)) ||
+                      (!edge.rawLink &&
+                        wanPathVertexKeys !== null &&
+                        wanPathVertexKeys.has(edge.sourceKey) &&
+                        wanPathVertexKeys.has(edge.targetKey))) && (
+                      <line
+                        x1={src.lx}
+                        y1={src.ly}
+                        x2={dst.lx}
+                        y2={dst.ly}
+                        stroke={theme.palette.success.main}
+                        strokeWidth={totalBundleWidth + 11}
+                        strokeLinecap="round"
+                        opacity={0.42}
+                      />
+                    )}
+                    {edge.rawLink && wanPathAltLinkIDs.has(edge.rawLink.id) && (
+                      <line
+                        x1={src.lx}
+                        y1={src.ly}
+                        x2={dst.lx}
+                        y2={dst.ly}
+                        stroke={theme.palette.secondary.main}
+                        strokeWidth={totalBundleWidth + 7}
+                        strokeDasharray="6 5"
+                        strokeLinecap="round"
+                        opacity={0.38}
+                      />
+                    )}
                     {/* Subtle selection halo behind line */}
                     {isSelected && (
                       <line
@@ -2444,13 +2564,17 @@ export function TopologyPage() {
                 const nodeSSIDs = broadcastByNodeKey.get(v.key) ?? [];
                 const broadcastsFilteredSSID =
                   highlightSSID === null || nodeSSIDs.some((b) => b.ssid === highlightSSID);
+                const onWANPath = wanPathVertexKeys !== null && wanPathVertexKeys.has(v.key);
                 const dimmed =
-                  (matchingVertexKeys !== null && !matchingVertexKeys.has(v.key)) || !broadcastsFilteredSSID;
+                  (matchingVertexKeys !== null && !matchingVertexKeys.has(v.key)) ||
+                  !broadcastsFilteredSSID ||
+                  (wanPathVertexKeys !== null && !onWANPath);
                 const fill = isOpenWRT
                   ? theme.palette.background.default
                   : theme.palette.background.paper;
-                const stroke =
-                  highlightSSID !== null && broadcastsFilteredSSID
+                const stroke = onWANPath
+                  ? theme.palette.success.main
+                  : highlightSSID !== null && broadcastsFilteredSSID
                     ? ssidColorMap.get(highlightSSID) ?? theme.palette.secondary.main
                     : isSelected
                       ? theme.palette.primary.light
@@ -2500,6 +2624,19 @@ export function TopologyPage() {
                       setSelectedLink(null);
                     }}
                   >
+                    {onWANPath && (
+                      <rect
+                        x={-NODE_HALF_W - 4}
+                        y={-NODE_HALF_H - 4}
+                        width={NODE_HALF_W * 2 + 8}
+                        height={NODE_HALF_H * 2 + 8}
+                        rx={17}
+                        fill="none"
+                        stroke={theme.palette.success.main}
+                        strokeWidth={5}
+                        opacity={0.32}
+                      />
+                    )}
                     <rect
                       x={-NODE_HALF_W}
                       y={-NODE_HALF_H}
@@ -2508,8 +2645,8 @@ export function TopologyPage() {
                       rx={14}
                       fill={fill}
                       stroke={isBeingDragged ? theme.palette.secondary.main : stroke}
-                      strokeWidth={isBeingDragged || isSelected || (highlightSSID !== null && broadcastsFilteredSSID) ? 3.2 : isOpenWRT ? 2 : 1.5}
-                      strokeDasharray={isOpenWRT ? undefined : '4 3'}
+                      strokeWidth={isBeingDragged || isSelected || onWANPath || (highlightSSID !== null && broadcastsFilteredSSID) ? 3.2 : isOpenWRT ? 2 : 1.5}
+                      strokeDasharray={isOpenWRT || onWANPath ? undefined : '4 3'}
                     />
                     {/* Device Icon Badge (left side of card) */}
                     <circle

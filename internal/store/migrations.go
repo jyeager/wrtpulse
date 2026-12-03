@@ -271,4 +271,148 @@ CREATE TABLE IF NOT EXISTS topology_layout (
 );
 `,
 	},
+	{
+		version: 4,
+		name:    "auth_providers_allowlist_and_reverse_proxy",
+		sql: `
+ALTER TABLE auth_settings ADD COLUMN oidc_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE auth_settings ADD COLUMN oidc_issuer_url TEXT NOT NULL DEFAULT '';
+ALTER TABLE auth_settings ADD COLUMN oidc_client_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE auth_settings ADD COLUMN oidc_client_secret_enc TEXT NOT NULL DEFAULT '';
+ALTER TABLE auth_settings ADD COLUMN oidc_scopes TEXT NOT NULL DEFAULT 'openid email profile';
+ALTER TABLE auth_settings ADD COLUMN oidc_groups_claim TEXT NOT NULL DEFAULT 'groups';
+ALTER TABLE auth_settings ADD COLUMN github_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE auth_settings ADD COLUMN github_client_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE auth_settings ADD COLUMN github_client_secret_enc TEXT NOT NULL DEFAULT '';
+ALTER TABLE auth_settings ADD COLUMN breakglass_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE auth_settings ADD COLUMN breakglass_username TEXT NOT NULL DEFAULT 'admin';
+ALTER TABLE auth_settings ADD COLUMN breakglass_password_hash TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS auth_allowlist (
+	id TEXT PRIMARY KEY,
+	provider TEXT NOT NULL CHECK (provider IN ('any', 'oidc', 'github')),
+	match_type TEXT NOT NULL CHECK (match_type IN ('email', 'subject', 'username', 'group')),
+	match_value TEXT NOT NULL,
+	role TEXT NOT NULL DEFAULT 'viewer' CHECK (role IN ('admin', 'viewer')),
+	notes TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL,
+	UNIQUE(provider, match_type, match_value)
+);
+
+CREATE TABLE IF NOT EXISTS reverse_proxy_config (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	node_id TEXT NOT NULL DEFAULT '',
+	dns_hostname TEXT NOT NULL DEFAULT '',
+	external_port INTEGER NOT NULL DEFAULT 8443,
+	upstream_url TEXT NOT NULL DEFAULT '',
+	tls_mode TEXT NOT NULL DEFAULT 'acme_dns' CHECK (tls_mode IN ('acme_dns', 'custom_pem')),
+	acme_staging INTEGER NOT NULL DEFAULT 0,
+	acme_dns_provider TEXT NOT NULL DEFAULT '',
+	acme_dns_env_enc TEXT NOT NULL DEFAULT '',
+	custom_cert_pem_enc TEXT NOT NULL DEFAULT '',
+	custom_key_pem_enc TEXT NOT NULL DEFAULT '',
+	tls_cert_expires_at TEXT NOT NULL DEFAULT '',
+	ddns_enabled INTEGER NOT NULL DEFAULT 0,
+	ddns_provider TEXT NOT NULL DEFAULT '',
+	ddns_service_name TEXT NOT NULL DEFAULT 'wrtpulse_ddns',
+	ddns_config_enc TEXT NOT NULL DEFAULT '',
+	deploy_status TEXT NOT NULL DEFAULT 'not_deployed',
+	last_deployed_at TEXT NOT NULL DEFAULT '',
+	last_checked_at TEXT NOT NULL DEFAULT '',
+	last_error TEXT NOT NULL DEFAULT '',
+	updated_at TEXT NOT NULL
+);
+`,
+	},
+	{
+		version: 5,
+		name:    "connected_devices_inventory_and_archiving",
+		sql: `
+CREATE TABLE IF NOT EXISTS devices (
+	id TEXT PRIMARY KEY,
+	custom_name TEXT NOT NULL DEFAULT '',
+	category TEXT NOT NULL DEFAULT 'other',
+	notes TEXT NOT NULL DEFAULT '',
+	status TEXT NOT NULL DEFAULT 'online' CHECK (status IN ('online', 'offline', 'archived')),
+	archive_exempt INTEGER NOT NULL DEFAULT 0,
+	first_seen_at TEXT NOT NULL,
+	last_seen_at TEXT NOT NULL,
+	archived_at TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_devices_status_last_seen ON devices(status, last_seen_at);
+
+CREATE TABLE IF NOT EXISTS device_interfaces (
+	id TEXT PRIMARY KEY,
+	device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+	mac TEXT NOT NULL UNIQUE,
+	oui_vendor TEXT NOT NULL DEFAULT '',
+	is_randomized_mac INTEGER NOT NULL DEFAULT 0,
+	hostname TEXT NOT NULL DEFAULT '',
+	connection_type TEXT NOT NULL DEFAULT 'unknown' CHECK (connection_type IN ('wired', 'wireless', 'unknown')),
+	node_id TEXT NOT NULL DEFAULT '',
+	interface_name TEXT NOT NULL DEFAULT '',
+	vlan_id INTEGER NOT NULL DEFAULT 0,
+	vlan_name TEXT NOT NULL DEFAULT '',
+	wireless_vif_id TEXT NOT NULL DEFAULT '',
+	ssid TEXT NOT NULL DEFAULT '',
+	bssid TEXT NOT NULL DEFAULT '',
+	signal_dbm INTEGER NOT NULL DEFAULT 0,
+	band TEXT NOT NULL DEFAULT '',
+	channel TEXT NOT NULL DEFAULT '',
+	tx_rate_mbps REAL NOT NULL DEFAULT 0,
+	rx_rate_mbps REAL NOT NULL DEFAULT 0,
+	inactive_ms INTEGER NOT NULL DEFAULT 0,
+	status TEXT NOT NULL DEFAULT 'online' CHECK (status IN ('online', 'offline')),
+	first_seen_at TEXT NOT NULL,
+	last_seen_at TEXT NOT NULL,
+	last_synced_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_device_ifaces_device ON device_interfaces(device_id);
+CREATE INDEX IF NOT EXISTS idx_device_ifaces_node ON device_interfaces(node_id);
+CREATE INDEX IF NOT EXISTS idx_device_ifaces_vlan ON device_interfaces(vlan_id);
+CREATE INDEX IF NOT EXISTS idx_device_ifaces_ssid ON device_interfaces(ssid);
+CREATE INDEX IF NOT EXISTS idx_device_ifaces_conn ON device_interfaces(connection_type);
+
+CREATE TABLE IF NOT EXISTS device_addresses (
+	id TEXT PRIMARY KEY,
+	device_interface_id TEXT NOT NULL REFERENCES device_interfaces(id) ON DELETE CASCADE,
+	ip_address TEXT NOT NULL,
+	ip_version INTEGER NOT NULL DEFAULT 4,
+	address_mode TEXT NOT NULL DEFAULT 'unknown' CHECK (address_mode IN ('dhcp_dynamic', 'dhcp_static', 'static_manual', 'external_dhcp', 'unknown')),
+	dhcp_server_id TEXT NOT NULL DEFAULT '',
+	lease_start_at TEXT NOT NULL DEFAULT '',
+	lease_end_at TEXT NOT NULL DEFAULT '',
+	lease_start_estimated INTEGER NOT NULL DEFAULT 0,
+	is_active INTEGER NOT NULL DEFAULT 1,
+	last_seen_at TEXT NOT NULL,
+	UNIQUE(device_interface_id, ip_address)
+);
+CREATE INDEX IF NOT EXISTS idx_device_addrs_iface ON device_addresses(device_interface_id);
+CREATE INDEX IF NOT EXISTS idx_device_addrs_ip ON device_addresses(ip_address);
+CREATE INDEX IF NOT EXISTS idx_device_addrs_mode ON device_addresses(address_mode);
+
+CREATE TABLE IF NOT EXISTS device_merge_suggestions (
+	id TEXT PRIMARY KEY,
+	device_a_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+	device_b_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+	reason TEXT NOT NULL DEFAULT '',
+	status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'dismissed', 'merged')),
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL,
+	UNIQUE(device_a_id, device_b_id)
+);
+
+CREATE TABLE IF NOT EXISTS device_settings (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	sync_interval_sec INTEGER NOT NULL DEFAULT 300,
+	archive_after_days INTEGER NOT NULL DEFAULT 30,
+	archive_randomized_days INTEGER NOT NULL DEFAULT 7,
+	traffic_poll_sec INTEGER NOT NULL DEFAULT 2,
+	updated_at TEXT NOT NULL
+);
+`,
+	},
 }

@@ -37,6 +37,11 @@ export function buildVLANColorMap(sortedVLANIDs: number[], mode: 'light' | 'dark
   return map;
 }
 
+export function vlanColor(vlanID: number, mode: 'light' | 'dark' = 'light'): string {
+  const palette = mode === 'dark' ? VLAN_PALETTE_DARK : VLAN_PALETTE_LIGHT;
+  return palette[Math.abs(vlanID) % palette.length];
+}
+
 export const WIFI_PALETTE_LIGHT = [
   '#C026D3', // Fuchsia
   '#059669', // Emerald

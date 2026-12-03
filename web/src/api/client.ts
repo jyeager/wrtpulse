@@ -280,9 +280,345 @@ export interface AuthMe {
   read_only: boolean;
   auth_configured: boolean;
   bootstrap_mode: boolean;
+  external_url?: string;
   user_email?: string;
   user_name?: string;
   provider?: string;
+  providers?: {
+    oidc_enabled: boolean;
+    github_enabled: boolean;
+    breakglass_enabled: boolean;
+  };
+}
+
+export interface AuthSettings {
+  auth_configured: boolean;
+  trusted_proxies: string[];
+  internal_cidrs: string[];
+  untrusted_vlan_ids: number[];
+  external_url?: string;
+  session_idle_sec: number;
+  session_max_sec: number;
+  oidc_enabled: boolean;
+  oidc_issuer_url?: string;
+  oidc_client_id?: string;
+  oidc_has_secret: boolean;
+  oidc_scopes?: string;
+  oidc_groups_claim?: string;
+  github_enabled: boolean;
+  github_client_id?: string;
+  github_has_secret: boolean;
+  breakglass_enabled: boolean;
+  breakglass_username?: string;
+  breakglass_has_password: boolean;
+  updated_at: string;
+}
+
+export interface AuthSettingsResponse {
+  settings: AuthSettings;
+  oidc_redirect_uri: string;
+  github_redirect_uri: string;
+}
+
+export interface AuthSettingsUpdate {
+  trusted_proxies: string[];
+  internal_cidrs: string[];
+  untrusted_vlan_ids?: number[];
+  external_url: string;
+  session_idle_sec: number;
+  session_max_sec: number;
+  oidc_enabled: boolean;
+  oidc_issuer_url: string;
+  oidc_client_id: string;
+  oidc_client_secret?: string;
+  oidc_scopes: string;
+  oidc_groups_claim: string;
+  github_enabled: boolean;
+  github_client_id: string;
+  github_client_secret?: string;
+  breakglass_enabled: boolean;
+  breakglass_username: string;
+  breakglass_password?: string;
+}
+
+export interface AuthAllowlistEntry {
+  id: string;
+  provider: 'any' | 'oidc' | 'github';
+  match_type: 'email' | 'subject' | 'username' | 'group';
+  match_value: string;
+  role: 'viewer' | 'admin';
+  notes?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AuthSessionItem {
+  id: string;
+  user_email: string;
+  user_name?: string;
+  provider: string;
+  role: 'admin' | 'viewer';
+  created_ip?: string;
+  user_agent?: string;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+  current?: boolean;
+}
+
+export interface AuthAuditEntry {
+  id: string;
+  ts: string;
+  event_type: string;
+  client_ip?: string;
+  zone?: string;
+  actor?: string;
+  details?: string;
+}
+
+export interface ReverseProxyConfig {
+  node_id: string;
+  dns_hostname: string;
+  external_port: number;
+  upstream_url: string;
+  tls_mode: 'acme_dns' | 'custom_pem';
+  acme_staging: boolean;
+  acme_dns_provider?: string;
+  has_acme_dns_env: boolean;
+  has_custom_cert: boolean;
+  has_custom_key: boolean;
+  tls_cert_expires_at?: string;
+  ddns_enabled: boolean;
+  ddns_provider?: string;
+  ddns_service_name?: string;
+  has_ddns_config: boolean;
+  deploy_status: string;
+  last_deployed_at?: string;
+  last_checked_at?: string;
+  last_error?: string;
+  updated_at: string;
+}
+
+export interface ReverseProxyConfigUpdate {
+  node_id: string;
+  dns_hostname: string;
+  external_port: number;
+  upstream_url: string;
+  tls_mode: 'acme_dns' | 'custom_pem';
+  acme_staging: boolean;
+  acme_dns_provider: string;
+  acme_dns_env?: string;
+  custom_cert_pem?: string;
+  custom_key_pem?: string;
+  ddns_enabled: boolean;
+  ddns_provider: string;
+  ddns_service_name: string;
+  ddns_config?: string;
+}
+
+export interface ReverseProxyPreflight {
+  node_id: string;
+  node_name: string;
+  node_host: string;
+  package_manager: string;
+  overlay_free_kb: number;
+  overlay_sufficient: boolean;
+  nginx_ssl_installed: boolean;
+  acme_installed: boolean;
+  acme_dnsapi_installed: boolean;
+  ddns_installed: boolean;
+  existing_ddns_services: string[];
+  uhttpd_listening: boolean;
+  external_port_in_use: boolean;
+  ready: boolean;
+  warnings: string[];
+}
+
+export interface ReverseProxyPreview {
+  external_url: string;
+  nginx_config: string;
+  firewall_commands: string[];
+  acme_commands?: string[];
+  ddns_commands?: string[];
+  install_script: string;
+  uninstall_script: string;
+  warnings?: string[];
+}
+
+export interface ReverseProxyVerify {
+  external_url: string;
+  dns_resolved_ips: string[];
+  dns_ok: boolean;
+  health_ok: boolean;
+  health_status_code?: number;
+  cert_subject?: string;
+  cert_issuer?: string;
+  cert_expires_at?: string;
+  cert_days_left?: number;
+  checked_at: string;
+  error?: string;
+}
+
+export interface ReverseProxyDeployStep {
+  step_id: string;
+  title: string;
+  step_index: number;
+  total_steps: number;
+  status: 'pending' | 'running' | 'done' | 'failed';
+  output?: string;
+  error?: string;
+  duration_ms?: number;
+}
+
+export interface ReverseProxyDeployResult {
+  status: 'deployed' | 'failed';
+  failed_step?: string;
+  error?: string;
+  steps: ReverseProxyDeployStep[];
+  output?: string;
+}
+
+export interface DeviceAddress {
+  id: string;
+  device_interface_id: string;
+  ip_address: string;
+  ip_version: number;
+  address_mode: 'dhcp_dynamic' | 'dhcp_static' | 'static_manual' | 'external_dhcp' | 'unknown';
+  dhcp_server_id?: string;
+  lease_start_at?: string;
+  lease_end_at?: string;
+  lease_start_estimated: boolean;
+  is_active: boolean;
+  last_seen_at: string;
+}
+
+export interface DeviceInterface {
+  id: string;
+  device_id: string;
+  mac: string;
+  oui_vendor?: string;
+  is_randomized_mac: boolean;
+  hostname?: string;
+  connection_type: 'wired' | 'wireless' | 'unknown';
+  node_id?: string;
+  node_name?: string;
+  interface_name?: string;
+  vlan_id?: number;
+  vlan_name?: string;
+  wireless_vif_id?: string;
+  ssid?: string;
+  bssid?: string;
+  signal_dbm?: number;
+  band?: string;
+  channel?: string;
+  tx_rate_mbps?: number;
+  rx_rate_mbps?: number;
+  inactive_ms?: number;
+  status: 'online' | 'offline';
+  first_seen_at: string;
+  last_seen_at: string;
+  last_synced_at: string;
+  addresses: DeviceAddress[];
+}
+
+export interface ConnectedDevice {
+  id: string;
+  custom_name?: string;
+  display_name: string;
+  category: string;
+  notes?: string;
+  status: 'online' | 'offline' | 'archived';
+  archive_exempt: boolean;
+  first_seen_at: string;
+  last_seen_at: string;
+  archived_at?: string;
+  created_at: string;
+  updated_at: string;
+  interfaces: DeviceInterface[];
+}
+
+export interface DeviceMergeSuggestion {
+  id: string;
+  device_a_id: string;
+  device_a_name?: string;
+  device_b_id: string;
+  device_b_name?: string;
+  reason: string;
+  status: string;
+  created_at: string;
+}
+
+export interface DeviceSettings {
+  sync_interval_sec: number;
+  archive_after_days: number;
+  archive_randomized_days: number;
+  traffic_poll_sec: number;
+  updated_at?: string;
+}
+
+export interface PathHop {
+  index: number;
+  kind: 'device' | 'node' | 'topology_device' | 'wan';
+  id: string;
+  label: string;
+  detail?: string;
+  medium?: string;
+  link_id?: string;
+  vlan_ids?: number[];
+}
+
+export interface InterfaceWANPath {
+  interface_id: string;
+  mac: string;
+  connection_type: string;
+  complete: boolean;
+  note?: string;
+  hops: PathHop[];
+  highlight_node_ids: string[];
+  highlight_device_ids: string[];
+  highlight_link_ids: string[];
+  alternate_link_ids?: string[];
+}
+
+export interface DeviceWANPathResult {
+  device_id: string;
+  display_name: string;
+  paths: InterfaceWANPath[];
+}
+
+export interface TrafficSample {
+  ts: string;
+  rx_bps: number;
+  tx_bps: number;
+  rx_pps: number;
+  tx_pps: number;
+  total_rx_bytes: number;
+  total_tx_bytes: number;
+  source: string;
+  gateway_node_id?: string;
+  gateway_node_name?: string;
+  gateway_transport?: string;
+  conntrack_acct_enabled?: boolean;
+  flow_offloading_enabled?: boolean;
+  notice?: string;
+}
+
+export interface OUIStatus {
+  source: 'bundled' | 'custom';
+  entry_count: number;
+  updated_at: string;
+  custom_path?: string;
+}
+
+export interface DeviceSyncSummary {
+  synced_at: string;
+  nodes_polled: number;
+  nodes_failed: number;
+  active_clients: number;
+  marked_offline: number;
+  archived_count: number;
+  duration_ms: number;
+  warnings?: string[];
 }
 
 export class ApiError extends Error {
@@ -399,4 +735,208 @@ export const api = {
     }),
   clearTopologyLayout: () =>
     request<void>('/api/v1/topology/layout', { method: 'DELETE' }),
+
+  // Phase 3: Auth, Allowlist, Sessions, Audit & Reverse Proxy (PRD 0005)
+  breakGlassLogin: (username: string, password: string) =>
+    request<{ authenticated: boolean; role: string; user_name: string; provider: string }>(
+      '/api/v1/auth/breakglass',
+      { method: 'POST', body: JSON.stringify({ username, password }) },
+    ),
+  logout: () => request<void>('/api/v1/auth/logout', { method: 'POST' }),
+
+  getAuthSettings: () => request<AuthSettingsResponse>('/api/v1/settings/auth'),
+  updateAuthSettings: (input: AuthSettingsUpdate) =>
+    request<AuthSettingsResponse>('/api/v1/settings/auth', {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    }),
+
+  listAllowlist: () => request<AuthAllowlistEntry[]>('/api/v1/settings/auth/allowlist'),
+  createAllowlistEntry: (input: {
+    provider: 'any' | 'oidc' | 'github';
+    match_type: 'email' | 'subject' | 'username' | 'group';
+    match_value: string;
+    role: 'viewer' | 'admin';
+    notes?: string;
+  }) =>
+    request<AuthAllowlistEntry>('/api/v1/settings/auth/allowlist', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  updateAllowlistEntry: (id: string, role: 'viewer' | 'admin', notes: string) =>
+    request<AuthAllowlistEntry>(`/api/v1/settings/auth/allowlist/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ role, notes }),
+    }),
+  deleteAllowlistEntry: (id: string) =>
+    request<void>(`/api/v1/settings/auth/allowlist/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  listSessions: () => request<AuthSessionItem[]>('/api/v1/auth/sessions'),
+  revokeSession: (id: string) =>
+    request<void>(`/api/v1/auth/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  revokeAllSessions: () =>
+    request<{ revoked: number }>('/api/v1/auth/sessions', { method: 'DELETE' }),
+  listAuthAudit: (limit = 100) => request<AuthAuditEntry[]>(`/api/v1/auth/audit?limit=${limit}`),
+
+  getReverseProxyConfig: () => request<ReverseProxyConfig>('/api/v1/reverse-proxy/config'),
+  updateReverseProxyConfig: (input: ReverseProxyConfigUpdate) =>
+    request<ReverseProxyConfig>('/api/v1/reverse-proxy/config', {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    }),
+  preflightReverseProxy: (node_id: string, external_port: number) =>
+    request<ReverseProxyPreflight>('/api/v1/reverse-proxy/preflight', {
+      method: 'POST',
+      body: JSON.stringify({ node_id, external_port }),
+    }),
+  previewReverseProxy: () => request<ReverseProxyPreview>('/api/v1/reverse-proxy/preview'),
+  deployReverseProxy: (confirm: boolean) =>
+    request<{ status: string; output: string; steps?: ReverseProxyDeployStep[]; config: ReverseProxyConfig }>(
+      '/api/v1/reverse-proxy/deploy',
+      { method: 'POST', body: JSON.stringify({ confirm }) },
+    ),
+  deployReverseProxyStream: async (
+    confirm: boolean,
+    onStep: (step: ReverseProxyDeployStep) => void,
+  ): Promise<{ result: ReverseProxyDeployResult; config?: ReverseProxyConfig }> => {
+    const resp = await fetch('/api/v1/reverse-proxy/deploy?stream=1', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/x-ndjson',
+      },
+      body: JSON.stringify({ confirm }),
+    });
+    if (!resp.ok) {
+      const text = await resp.text();
+      let msg = `Deployment failed (${resp.status})`;
+      try {
+        const parsed = JSON.parse(text) as { error?: string };
+        if (parsed.error) msg = parsed.error;
+      } catch {
+        // ignore JSON parse errors
+      }
+      throw new ApiError(resp.status, msg);
+    }
+    if (!resp.body) {
+      throw new ApiError(500, 'Streaming response body unavailable');
+    }
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let finalResult: ReverseProxyDeployResult | null = null;
+    let finalConfig: ReverseProxyConfig | undefined;
+
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const raw of lines) {
+        const line = raw.trim();
+        if (!line) continue;
+        const msg = JSON.parse(line) as {
+          type: 'step' | 'complete';
+          step?: ReverseProxyDeployStep;
+          result?: ReverseProxyDeployResult;
+          config?: ReverseProxyConfig;
+        };
+        if (msg.type === 'step' && msg.step) {
+          onStep(msg.step);
+        } else if (msg.type === 'complete' && msg.result) {
+          finalResult = msg.result;
+          finalConfig = msg.config;
+        }
+      }
+    }
+    if (!finalResult) {
+      throw new ApiError(500, 'Deployment stream ended unexpectedly');
+    }
+    return { result: finalResult, config: finalConfig };
+  },
+  removeReverseProxy: (confirm: boolean, remove_ddns: boolean) =>
+    request<{ status: string; output: string; config: ReverseProxyConfig }>(
+      '/api/v1/reverse-proxy/remove',
+      { method: 'POST', body: JSON.stringify({ confirm, remove_ddns }) },
+    ),
+  verifyReverseProxy: () =>
+    request<ReverseProxyVerify>('/api/v1/reverse-proxy/verify', { method: 'POST' }),
+
+  // Phase 4: Connected Devices, Offline OUI, WAN Path & Live Traffic (PRD 0002)
+  listDevices: (params?: URLSearchParams) => {
+    const qs = params?.toString();
+    return request<{ devices: ConnectedDevice[]; archived_count: number }>(
+      `/api/v1/devices${qs ? `?${qs}` : ''}`,
+    );
+  },
+  getDevice: (id: string) =>
+    request<{ device: ConnectedDevice; path: DeviceWANPathResult }>(
+      `/api/v1/devices/${encodeURIComponent(id)}`,
+    ),
+  patchDevice: (
+    id: string,
+    input: {
+      custom_name?: string;
+      category?: string;
+      notes?: string;
+      archive_exempt?: boolean;
+      action?: 'archive' | 'unarchive';
+    },
+  ) =>
+    request<ConnectedDevice>(`/api/v1/devices/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    }),
+  deleteDevice: (id: string) =>
+    request<void>(`/api/v1/devices/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  mergeDevices: (target_id: string, source_ids: string[]) =>
+    request<ConnectedDevice>('/api/v1/devices/merge', {
+      method: 'POST',
+      body: JSON.stringify({ target_id, source_ids }),
+    }),
+  splitDevice: (id: string, device_interface_id: string) =>
+    request<ConnectedDevice>(`/api/v1/devices/${encodeURIComponent(id)}/split`, {
+      method: 'POST',
+      body: JSON.stringify({ device_interface_id }),
+    }),
+  getDevicePath: (id: string) =>
+    request<DeviceWANPathResult>(`/api/v1/devices/${encodeURIComponent(id)}/path`),
+  syncDevices: () =>
+    request<DeviceSyncSummary>('/api/v1/devices/sync', { method: 'POST' }),
+  listMergeSuggestions: () =>
+    request<DeviceMergeSuggestion[]>('/api/v1/devices/merge-suggestions'),
+  dismissMergeSuggestion: (id: string) =>
+    request<void>(`/api/v1/devices/merge-suggestions/${encodeURIComponent(id)}/dismiss`, {
+      method: 'POST',
+    }),
+  getOUIStatus: () => request<OUIStatus>('/api/v1/oui/status'),
+  downloadOUI: () =>
+    request<{ status: OUIStatus; backfilled_devices: number }>('/api/v1/oui/download', {
+      method: 'POST',
+    }),
+  uploadOUI: async (file: File): Promise<{ status: OUIStatus; backfilled_devices: number }> => {
+    const form = new FormData();
+    form.append('file', file);
+    const resp = await fetch('/api/v1/oui/upload', {
+      method: 'POST',
+      credentials: 'same-origin',
+      body: form,
+    });
+    const data = (await resp.json()) as Record<string, unknown>;
+    if (!resp.ok) {
+      throw new ApiError(resp.status, typeof data.error === 'string' ? data.error : 'Upload failed');
+    }
+    return data as unknown as { status: OUIStatus; backfilled_devices: number };
+  },
+  getDeviceSettings: () => request<DeviceSettings>('/api/v1/settings/devices'),
+  updateDeviceSettings: (cfg: DeviceSettings) =>
+    request<DeviceSettings>('/api/v1/settings/devices', {
+      method: 'PUT',
+      body: JSON.stringify(cfg),
+    }),
 };

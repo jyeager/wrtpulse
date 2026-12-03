@@ -36,7 +36,13 @@ import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import SettingsBrightnessOutlinedIcon from '@mui/icons-material/SettingsBrightnessOutlined';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
+import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
+import LoginOutlinedIcon from '@mui/icons-material/LoginOutlined';
+import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
+import FullscreenOutlinedIcon from '@mui/icons-material/FullscreenOutlined';
+import FullscreenExitOutlinedIcon from '@mui/icons-material/FullscreenExitOutlined';
 
+import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useThemeMode } from '../theme/theme';
 
@@ -70,7 +76,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const location = useLocation();
   const navigate = useNavigate();
-  const { auth, kioskMode } = useAuth();
+  const { auth, kioskMode, refreshAuth } = useAuth();
   const { mode, cycleMode } = useThemeMode();
 
   const handleNav = (path: string) => {
@@ -78,9 +84,41 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setDrawerOpen(false);
   };
 
+  const toggleKiosk = () => {
+    const params = new URLSearchParams(window.location.search);
+    if (kioskMode) {
+      params.delete('kiosk');
+    } else {
+      params.set('kiosk', '1');
+    }
+    const qs = params.toString();
+    window.location.href = `${window.location.pathname}${qs ? `?${qs}` : ''}`;
+  };
+
+  const handleLogout = async () => {
+    try {
+      await api.logout();
+    } finally {
+      await refreshAuth();
+      if (auth?.zone === 'external') {
+        navigate('/login', { replace: true });
+      }
+    }
+  };
+
   if (kioskMode) {
     return (
-      <Box sx={{ minHeight: '100vh', bgcolor: 'background.default', p: { xs: 2, sm: 3 } }}>
+      <Box sx={{ minHeight: '100vh', bgcolor: 'background.default', p: { xs: 2, sm: 3 }, position: 'relative' }}>
+        <Tooltip title="Exit Kiosk Mode">
+          <IconButton
+            aria-label="Exit kiosk mode"
+            onClick={toggleKiosk}
+            size="small"
+            sx={{ position: 'fixed', top: 10, right: 10, zIndex: 1200, opacity: 0.5, '&:hover': { opacity: 1 } }}
+          >
+            <FullscreenExitOutlinedIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
         {children}
       </Box>
     );
@@ -95,39 +133,64 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <SettingsBrightnessOutlinedIcon />
     );
 
+  const displayIdentity = auth?.authenticated
+    ? auth.user_name || auth.user_email || 'Signed In'
+    : null;
+
   const zoneChip = (() => {
     if (!auth) return null;
+    if (auth.authenticated) {
+      const roleLabel = auth.role === 'admin' ? 'Admin' : 'Viewer';
+      const detail = [
+        auth.user_name,
+        auth.user_email,
+        auth.provider ? `via ${auth.provider}` : null,
+        `Role: ${roleLabel}`,
+        `Zone: ${auth.zone}`,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      return (
+        <Tooltip title={detail}>
+          <Chip
+            size="small"
+            icon={<PersonOutlineIcon />}
+            label={`${displayIdentity} (${roleLabel})`}
+            color={auth.role === 'admin' ? 'success' : 'primary'}
+            variant="outlined"
+            sx={{ maxWidth: { xs: 170, sm: 280 } }}
+          />
+        </Tooltip>
+      );
+    }
     if (auth.bootstrap_mode) {
       return (
-        <Chip
-          size="small"
-          icon={<ShieldOutlinedIcon />}
-          label="Local Setup"
-          color="primary"
-          variant="outlined"
-        />
+        <Tooltip title="Not signed in — Local Setup mode on trusted internal LAN (full edit access until auth is configured)">
+          <Chip
+            size="small"
+            icon={<ShieldOutlinedIcon />}
+            label="Local Setup"
+            color="primary"
+            variant="outlined"
+          />
+        </Tooltip>
       );
     }
     if (auth.read_only) {
       return (
-        <Chip
-          size="small"
-          icon={<LockOutlinedIcon />}
-          label="Read-Only"
-          color="default"
-          variant="outlined"
-        />
+        <Tooltip title="Not signed in — Read-Only internal LAN view. Click to sign in as Admin.">
+          <Chip
+            size="small"
+            icon={<LockOutlinedIcon />}
+            label="Read-Only · Sign In"
+            color="default"
+            variant="outlined"
+            onClick={() => navigate('/login')}
+          />
+        </Tooltip>
       );
     }
-    return (
-      <Chip
-        size="small"
-        icon={<ShieldOutlinedIcon />}
-        label={auth.role === 'admin' ? 'Admin' : 'Viewer'}
-        color="success"
-        variant="outlined"
-      />
-    );
+    return null;
   })();
 
   const drawerContent = (
@@ -164,6 +227,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           );
         })}
       </List>
+      {auth && (
+        <>
+          <Divider />
+          <Box sx={{ px: 2, py: 1.5 }}>
+            <Typography variant="caption" color="text.secondary" display="block">
+              {auth.authenticated ? 'Signed in as' : 'Session'}
+            </Typography>
+            <Typography variant="body2" fontWeight={600} noWrap>
+              {auth.authenticated
+                ? displayIdentity
+                : auth.bootstrap_mode
+                  ? 'Local Setup (Unauthenticated)'
+                  : 'Guest (Read-Only)'}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" noWrap display="block">
+              {auth.authenticated
+                ? `${auth.role === 'admin' ? 'Admin' : 'Viewer'} · ${auth.provider || 'session'} · ${auth.zone}`
+                : `${auth.zone === 'internal' ? 'Internal LAN' : 'External'}`}
+            </Typography>
+          </Box>
+        </>
+      )}
     </Box>
   );
 
@@ -198,8 +283,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Typography variant="h6" sx={{ flexGrow: 1 }} noWrap>
             {NAV_ITEMS.find((i) => i.path === location.pathname)?.label ?? 'wrtpulse'}
           </Typography>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
             {zoneChip}
+            {auth?.authenticated ? (
+              <Tooltip title={`Sign out (${auth.user_name || auth.user_email})`}>
+                <IconButton aria-label="Sign out" onClick={handleLogout}>
+                  <LogoutOutlinedIcon />
+                </IconButton>
+              </Tooltip>
+            ) : (
+              auth?.auth_configured && (
+                <Tooltip title="Sign in">
+                  <IconButton aria-label="Sign in" onClick={() => navigate('/login')}>
+                    <LoginOutlinedIcon />
+                  </IconButton>
+                </Tooltip>
+              )
+            )}
+            <Tooltip title="Kiosk Mode (hide navigation)">
+              <IconButton aria-label="Enter kiosk mode" onClick={toggleKiosk}>
+                <FullscreenOutlinedIcon />
+              </IconButton>
+            </Tooltip>
             <Tooltip title={`Theme: ${mode} (click to switch)`}>
               <IconButton aria-label="Toggle color theme" onClick={cycleMode}>
                 {themeIcon}

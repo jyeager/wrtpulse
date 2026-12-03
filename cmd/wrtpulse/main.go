@@ -14,7 +14,9 @@ import (
 	"github.com/jyeager/wrtpulse/internal/auth"
 	"github.com/jyeager/wrtpulse/internal/config"
 	"github.com/jyeager/wrtpulse/internal/crypto"
+	"github.com/jyeager/wrtpulse/internal/devices"
 	"github.com/jyeager/wrtpulse/internal/discovery"
+	"github.com/jyeager/wrtpulse/internal/oui"
 	"github.com/jyeager/wrtpulse/internal/seed"
 	"github.com/jyeager/wrtpulse/internal/store"
 	"github.com/jyeager/wrtpulse/web"
@@ -81,8 +83,17 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
+	ouiDB, err := oui.Open(cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	ouiStatus := ouiDB.Status()
+	logger.Info("loaded offline MAC OUI database", "source", ouiStatus.Source, "entries", ouiStatus.EntryCount)
+
 	policy := auth.NewPolicy(st, cfg.TrustedProxies, cfg.InternalCIDRs)
 	disc := discovery.NewService(st, logger)
+	devSvc := devices.NewService(st, ouiDB, logger)
+	devSvc.StartBackgroundSync(ctx)
 	if rawInterval := os.Getenv("WRTPULSE_DRIFT_REFRESH_INTERVAL"); rawInterval != "" {
 		if d, parseErr := time.ParseDuration(rawInterval); parseErr == nil && d > 0 {
 			logger.Info("periodic environment drift refresh enabled", "interval", d.String())
@@ -90,6 +101,7 @@ func run(logger *slog.Logger) error {
 		}
 	}
 	apiSrv := api.NewServer(st, policy, disc, webFS)
+	apiSrv.SetDevicesService(devSvc)
 
 	httpSrv := &http.Server{
 		Addr:              cfg.ListenAddr,

@@ -6,32 +6,52 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/jyeager/wrtpulse/internal/auth"
+	"github.com/jyeager/wrtpulse/internal/devices"
 	"github.com/jyeager/wrtpulse/internal/discovery"
+	"github.com/jyeager/wrtpulse/internal/oui"
+	"github.com/jyeager/wrtpulse/internal/reverseproxy"
 	"github.com/jyeager/wrtpulse/internal/store"
 )
 
-// Server wires HTTP routes, PRD 0005 zone/auth middleware, discovery service, and embedded SPA serving.
+// Server wires HTTP routes, PRD 0005 zone/auth middleware, discovery service, devices service, reverse proxy service, and embedded SPA serving.
 type Server struct {
-	store     *store.Store
-	policy    *auth.Policy
-	discovery *discovery.Service
-	webFS     fs.FS
-	mux       *http.ServeMux
+	store        *store.Store
+	policy       *auth.Policy
+	discovery    *discovery.Service
+	devices      *devices.Service
+	oauth        *auth.OAuthManager
+	loginLimiter *auth.RateLimiter
+	reverseProxy *reverseproxy.Service
+	webFS        fs.FS
+	mux          *http.ServeMux
 }
 
 // NewServer constructs the wrtpulse HTTP handler.
 func NewServer(s *store.Store, policy *auth.Policy, disc *discovery.Service, webFS fs.FS) *Server {
+	ouiDB, _ := oui.Open("")
 	srv := &Server{
-		store:     s,
-		policy:    policy,
-		discovery: disc,
-		webFS:     webFS,
-		mux:       http.NewServeMux(),
+		store:        s,
+		policy:       policy,
+		discovery:    disc,
+		devices:      devices.NewService(s, ouiDB, nil),
+		oauth:        auth.NewOAuthManager(),
+		loginLimiter: auth.NewRateLimiter(15, 5*time.Minute),
+		reverseProxy: reverseproxy.NewService(s),
+		webFS:        webFS,
+		mux:          http.NewServeMux(),
 	}
 	srv.registerRoutes()
 	return srv
+}
+
+// SetDevicesService attaches a custom data-dir-backed Connected Devices service.
+func (s *Server) SetDevicesService(svc *devices.Service) {
+	if svc != nil {
+		s.devices = svc
+	}
 }
 
 // Handler returns the root http.Handler wrapped with the zone/session middleware.
@@ -43,8 +63,52 @@ func (s *Server) registerRoutes() {
 	// Minimal unauthenticated health probe (zero network/version leakage).
 	s.mux.HandleFunc("GET /api/v1/health", s.handleHealth)
 
-	// Auth status endpoint (safe for both internal and external callers to know zone & login state).
+	// Auth status & login/logout endpoints (PRD 0005).
 	s.mux.HandleFunc("GET /api/v1/auth/me", s.handleAuthMe)
+	s.mux.HandleFunc("GET /auth/login/{provider}", s.handleOAuthLogin)
+	s.mux.HandleFunc("GET /auth/callback/{provider}", s.handleOAuthCallback)
+	s.mux.HandleFunc("POST /api/v1/auth/breakglass", s.handleBreakGlassLogin)
+	s.mux.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
+
+	// Auth settings, allowlist, sessions & audit (strictly RequireAdmin).
+	s.mux.Handle("GET /api/v1/settings/auth", s.policy.RequireAdmin(http.HandlerFunc(s.handleGetAuthSettings)))
+	s.mux.Handle("PUT /api/v1/settings/auth", s.policy.RequireAdmin(http.HandlerFunc(s.handleUpdateAuthSettings)))
+	s.mux.Handle("GET /api/v1/settings/auth/allowlist", s.policy.RequireAdmin(http.HandlerFunc(s.handleListAllowlist)))
+	s.mux.Handle("POST /api/v1/settings/auth/allowlist", s.policy.RequireAdmin(http.HandlerFunc(s.handleCreateAllowlist)))
+	s.mux.Handle("PUT /api/v1/settings/auth/allowlist/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handleUpdateAllowlist)))
+	s.mux.Handle("DELETE /api/v1/settings/auth/allowlist/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handleDeleteAllowlist)))
+	s.mux.Handle("GET /api/v1/auth/sessions", s.policy.RequireAdmin(http.HandlerFunc(s.handleListSessions)))
+	s.mux.Handle("DELETE /api/v1/auth/sessions/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handleDeleteSession)))
+	s.mux.Handle("DELETE /api/v1/auth/sessions", s.policy.RequireAdmin(http.HandlerFunc(s.handleDeleteAllSessions)))
+	s.mux.Handle("GET /api/v1/auth/audit", s.policy.RequireAdmin(http.HandlerFunc(s.handleListAuthAudit)))
+
+	// OpenWRT Reverse Proxy, TLS ACME & DDNS endpoints (strictly RequireAdmin).
+	s.mux.Handle("GET /api/v1/reverse-proxy/config", s.policy.RequireAdmin(http.HandlerFunc(s.handleGetReverseProxyConfig)))
+	s.mux.Handle("PUT /api/v1/reverse-proxy/config", s.policy.RequireAdmin(http.HandlerFunc(s.handleUpdateReverseProxyConfig)))
+	s.mux.Handle("POST /api/v1/reverse-proxy/preflight", s.policy.RequireAdmin(http.HandlerFunc(s.handleReverseProxyPreflight)))
+	s.mux.Handle("GET /api/v1/reverse-proxy/preview", s.policy.RequireAdmin(http.HandlerFunc(s.handleReverseProxyPreview)))
+	s.mux.Handle("POST /api/v1/reverse-proxy/deploy", s.policy.RequireAdmin(http.HandlerFunc(s.handleReverseProxyDeploy)))
+	s.mux.Handle("POST /api/v1/reverse-proxy/remove", s.policy.RequireAdmin(http.HandlerFunc(s.handleReverseProxyRemove)))
+	s.mux.Handle("POST /api/v1/reverse-proxy/verify", s.policy.RequireAdmin(http.HandlerFunc(s.handleReverseProxyVerify)))
+
+	// Connected Devices, Offline OUI, WAN Path & On-Demand Live Traffic (PRD 0002).
+	s.mux.Handle("GET /api/v1/devices", s.policy.RequireRead(http.HandlerFunc(s.handleListDevices)))
+	s.mux.Handle("GET /api/v1/devices/merge-suggestions", s.policy.RequireRead(http.HandlerFunc(s.handleListMergeSuggestions)))
+	s.mux.Handle("GET /api/v1/devices/{id}", s.policy.RequireRead(http.HandlerFunc(s.handleGetDevice)))
+	s.mux.Handle("GET /api/v1/devices/{id}/path", s.policy.RequireRead(http.HandlerFunc(s.handleDevicePath)))
+	s.mux.Handle("GET /api/v1/devices/{id}/traffic/stream", s.policy.RequireRead(http.HandlerFunc(s.handleDeviceTrafficStream)))
+	s.mux.Handle("GET /api/v1/oui/status", s.policy.RequireRead(http.HandlerFunc(s.handleOUIStatus)))
+	s.mux.Handle("GET /api/v1/settings/devices", s.policy.RequireRead(http.HandlerFunc(s.handleGetDeviceSettings)))
+
+	s.mux.Handle("PATCH /api/v1/devices/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handlePatchDevice)))
+	s.mux.Handle("DELETE /api/v1/devices/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handleDeleteDevice)))
+	s.mux.Handle("POST /api/v1/devices/merge", s.policy.RequireAdmin(http.HandlerFunc(s.handleMergeDevices)))
+	s.mux.Handle("POST /api/v1/devices/{id}/split", s.policy.RequireAdmin(http.HandlerFunc(s.handleSplitDevice)))
+	s.mux.Handle("POST /api/v1/devices/sync", s.policy.RequireAdmin(http.HandlerFunc(s.handleSyncDevices)))
+	s.mux.Handle("POST /api/v1/devices/merge-suggestions/{id}/dismiss", s.policy.RequireAdmin(http.HandlerFunc(s.handleDismissMergeSuggestion)))
+	s.mux.Handle("POST /api/v1/oui/download", s.policy.RequireAdmin(http.HandlerFunc(s.handleOUIDownload)))
+	s.mux.Handle("POST /api/v1/oui/upload", s.policy.RequireAdmin(http.HandlerFunc(s.handleOUIUpload)))
+	s.mux.Handle("PUT /api/v1/settings/devices", s.policy.RequireAdmin(http.HandlerFunc(s.handleUpdateDeviceSettings)))
 
 	// Environment & Inventory Read endpoints (PRD 0001 + PRD 0005 RequireRead).
 	s.mux.Handle("GET /api/v1/environment", s.policy.RequireRead(http.HandlerFunc(s.handleGetEnvironment)))
