@@ -415,4 +415,102 @@ CREATE TABLE IF NOT EXISTS device_settings (
 );
 `,
 	},
+	{
+		version: 6,
+		name:    "system_node_metrics_and_tiered_retention",
+		sql: `
+CREATE TABLE IF NOT EXISTS interface_counter_state (
+	node_id TEXT NOT NULL,
+	ifname TEXT NOT NULL,
+	rx_bytes INTEGER NOT NULL DEFAULT 0,
+	tx_bytes INTEGER NOT NULL DEFAULT 0,
+	rx_packets INTEGER NOT NULL DEFAULT 0,
+	tx_packets INTEGER NOT NULL DEFAULT 0,
+	rx_errors INTEGER NOT NULL DEFAULT 0,
+	tx_errors INTEGER NOT NULL DEFAULT 0,
+	cpu_total INTEGER NOT NULL DEFAULT 0,
+	cpu_idle INTEGER NOT NULL DEFAULT 0,
+	sampled_at TEXT NOT NULL,
+	PRIMARY KEY (node_id, ifname)
+);
+
+CREATE TABLE IF NOT EXISTS node_health_metrics (
+	node_id TEXT NOT NULL,
+	tier TEXT NOT NULL CHECK (tier IN ('raw', '5m', '1h')),
+	bucket_ts TEXT NOT NULL,
+	load_1m REAL NOT NULL DEFAULT 0,
+	load_5m REAL NOT NULL DEFAULT 0,
+	load_15m REAL NOT NULL DEFAULT 0,
+	cpu_pct REAL NOT NULL DEFAULT 0,
+	mem_used_bytes INTEGER NOT NULL DEFAULT 0,
+	mem_total_bytes INTEGER NOT NULL DEFAULT 0,
+	uptime_sec INTEGER NOT NULL DEFAULT 0,
+	temp_c REAL NOT NULL DEFAULT 0,
+	clients_wifi INTEGER NOT NULL DEFAULT 0,
+	clients_wired INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (node_id, tier, bucket_ts)
+);
+CREATE INDEX IF NOT EXISTS idx_node_health_tier_ts ON node_health_metrics(tier, bucket_ts);
+
+CREATE TABLE IF NOT EXISTS interface_traffic_metrics (
+	node_id TEXT NOT NULL,
+	ifname TEXT NOT NULL,
+	kind TEXT NOT NULL CHECK (kind IN ('wan', 'vlan', 'wifi', 'wired', 'trunk', 'other')),
+	vlan_id INTEGER NOT NULL DEFAULT 0,
+	ssid TEXT NOT NULL DEFAULT '',
+	tier TEXT NOT NULL CHECK (tier IN ('raw', '5m', '1h')),
+	bucket_ts TEXT NOT NULL,
+	rx_bps_avg REAL NOT NULL DEFAULT 0,
+	tx_bps_avg REAL NOT NULL DEFAULT 0,
+	rx_bps_max REAL NOT NULL DEFAULT 0,
+	tx_bps_max REAL NOT NULL DEFAULT 0,
+	rx_bytes_sum INTEGER NOT NULL DEFAULT 0,
+	tx_bytes_sum INTEGER NOT NULL DEFAULT 0,
+	rx_errors INTEGER NOT NULL DEFAULT 0,
+	tx_errors INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (node_id, ifname, tier, bucket_ts)
+);
+CREATE INDEX IF NOT EXISTS idx_iface_traffic_tier_ts ON interface_traffic_metrics(tier, bucket_ts);
+CREATE INDEX IF NOT EXISTS idx_iface_traffic_kind ON interface_traffic_metrics(tier, kind, bucket_ts);
+
+CREATE TABLE IF NOT EXISTS wan_status_snapshots (
+	node_id TEXT NOT NULL,
+	wan_ifname TEXT NOT NULL,
+	status TEXT NOT NULL DEFAULT 'unknown',
+	proto TEXT NOT NULL DEFAULT '',
+	ipv4 TEXT NOT NULL DEFAULT '',
+	ipv6 TEXT NOT NULL DEFAULT '',
+	gateway_ip TEXT NOT NULL DEFAULT '',
+	uptime_sec INTEGER NOT NULL DEFAULT 0,
+	updated_at TEXT NOT NULL,
+	PRIMARY KEY (node_id, wan_ifname)
+);
+
+CREATE TABLE IF NOT EXISTS wan_latency_metrics (
+	target TEXT NOT NULL,
+	label TEXT NOT NULL DEFAULT '',
+	tier TEXT NOT NULL CHECK (tier IN ('raw', '5m', '1h')),
+	bucket_ts TEXT NOT NULL,
+	rtt_avg_ms REAL NOT NULL DEFAULT 0,
+	rtt_min_ms REAL NOT NULL DEFAULT 0,
+	rtt_max_ms REAL NOT NULL DEFAULT 0,
+	jitter_ms REAL NOT NULL DEFAULT 0,
+	packet_loss_pct REAL NOT NULL DEFAULT 0,
+	samples INTEGER NOT NULL DEFAULT 1,
+	PRIMARY KEY (target, tier, bucket_ts)
+);
+CREATE INDEX IF NOT EXISTS idx_wan_latency_tier_ts ON wan_latency_metrics(tier, bucket_ts);
+
+CREATE TABLE IF NOT EXISTS metrics_settings (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	poll_interval_sec INTEGER NOT NULL DEFAULT 30,
+	latency_targets_json TEXT NOT NULL DEFAULT '[{"target":"1.1.1.1","label":"Cloudflare DNS","enabled":true},{"target":"8.8.8.8","label":"Google DNS","enabled":true}]',
+	external_fade_sec INTEGER NOT NULL DEFAULT 120,
+	home_lat REAL NOT NULL DEFAULT 0,
+	home_lon REAL NOT NULL DEFAULT 0,
+	home_label TEXT NOT NULL DEFAULT '',
+	updated_at TEXT NOT NULL
+);
+`,
+	},
 }

@@ -40,6 +40,7 @@ import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
 
 import { api, NodeInput, OpenWRTNode } from '../api/client';
 import { NodeDialog } from '../components/NodeDialog';
+import { NodeMetricsDrawer } from '../components/NodeMetricsDrawer';
 import { useAuth } from '../context/AuthContext';
 
 export function NodesPage() {
@@ -55,6 +56,7 @@ export function NodesPage() {
   const [error, setError] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<OpenWRTNode | null>(null);
+  const [metricsNodeID, setMetricsNodeID] = useState<string | null>(null);
   const [snack, setSnack] = useState<string | null>(null);
 
   // Explicit user-confirmed conntrack accounting enablement modal (PRD 0001 + PRD 0002).
@@ -401,6 +403,15 @@ export function NodesPage() {
                     {renderCapabilities(node)}
                   </TableCell>
                   <TableCell align="right">
+                    <Tooltip title="View node CPU, RAM, interfaces & client metrics">
+                      <IconButton
+                        aria-label={`Metrics ${node.display_name}`}
+                        color="primary"
+                        onClick={() => setMetricsNodeID(node.id)}
+                      >
+                        <SpeedIcon />
+                      </IconButton>
+                    </Tooltip>
                     <Tooltip title="Test connection">
                       <span>
                         <IconButton
@@ -503,6 +514,8 @@ export function NodesPage() {
           )}
         </DialogActions>
       </Dialog>
+
+      <NodeMetricsDrawer nodeId={metricsNodeID} onClose={() => setMetricsNodeID(null)} />
 
       <Snackbar
         open={Boolean(snack)}

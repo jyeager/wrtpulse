@@ -31,6 +31,7 @@ import DnsOutlinedIcon from '@mui/icons-material/DnsOutlined';
 import ArticleOutlinedIcon from '@mui/icons-material/ArticleOutlined';
 import NotificationsOutlinedIcon from '@mui/icons-material/NotificationsOutlined';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
+import PublicOutlinedIcon from '@mui/icons-material/PublicOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import SettingsBrightnessOutlinedIcon from '@mui/icons-material/SettingsBrightnessOutlined';
@@ -60,6 +61,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Nodes', path: '/nodes', icon: <RouterOutlinedIcon />, primaryMobile: true },
   { label: 'Topology', path: '/topology', icon: <HubOutlinedIcon />, primaryMobile: true },
   { label: 'Devices', path: '/devices', icon: <DevicesOutlinedIcon /> },
+  { label: 'Connections', path: '/connections', icon: <PublicOutlinedIcon /> },
   { label: 'VLANs', path: '/vlans', icon: <LanOutlinedIcon /> },
   { label: 'DHCP', path: '/dhcp', icon: <DnsOutlinedIcon /> },
   { label: 'Wi-Fi', path: '/wireless', icon: <WifiOutlinedIcon /> },

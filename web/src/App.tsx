@@ -4,6 +4,7 @@ import { AppShell } from './components/AppShell';
 import { AuthProvider } from './context/AuthContext';
 import { DevicesPage } from './pages/DevicesPage';
 import { DHCPPage } from './pages/DHCPPage';
+import { ExternalConnectionsPage } from './pages/ExternalConnectionsPage';
 import { LoginPage } from './pages/LoginPage';
 import { NodesPage } from './pages/NodesPage';
 import { OverviewPage } from './pages/OverviewPage';
@@ -30,6 +31,7 @@ export function AppRoutes() {
               <Route path="/wireless" element={<WirelessPage />} />
               <Route path="/topology" element={<TopologyPage />} />
               <Route path="/devices" element={<DevicesPage />} />
+              <Route path="/connections" element={<ExternalConnectionsPage />} />
               <Route
                 path="/logs"
                 element={

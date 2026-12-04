@@ -11,17 +11,20 @@ import (
 	"github.com/jyeager/wrtpulse/internal/auth"
 	"github.com/jyeager/wrtpulse/internal/devices"
 	"github.com/jyeager/wrtpulse/internal/discovery"
+	"github.com/jyeager/wrtpulse/internal/geoip"
+	"github.com/jyeager/wrtpulse/internal/metrics"
 	"github.com/jyeager/wrtpulse/internal/oui"
 	"github.com/jyeager/wrtpulse/internal/reverseproxy"
 	"github.com/jyeager/wrtpulse/internal/store"
 )
 
-// Server wires HTTP routes, PRD 0005 zone/auth middleware, discovery service, devices service, reverse proxy service, and embedded SPA serving.
+// Server wires HTTP routes, PRD 0005 zone/auth middleware, discovery, devices, metrics, reverse proxy, and embedded SPA serving.
 type Server struct {
 	store        *store.Store
 	policy       *auth.Policy
 	discovery    *discovery.Service
 	devices      *devices.Service
+	metrics      *metrics.Service
 	oauth        *auth.OAuthManager
 	loginLimiter *auth.RateLimiter
 	reverseProxy *reverseproxy.Service
@@ -32,11 +35,13 @@ type Server struct {
 // NewServer constructs the wrtpulse HTTP handler.
 func NewServer(s *store.Store, policy *auth.Policy, disc *discovery.Service, webFS fs.FS) *Server {
 	ouiDB, _ := oui.Open("")
+	geoMgr := geoip.Open("")
 	srv := &Server{
 		store:        s,
 		policy:       policy,
 		discovery:    disc,
 		devices:      devices.NewService(s, ouiDB, nil),
+		metrics:      metrics.NewService(s, geoMgr, nil),
 		oauth:        auth.NewOAuthManager(),
 		loginLimiter: auth.NewRateLimiter(15, 5*time.Minute),
 		reverseProxy: reverseproxy.NewService(s),
@@ -51,6 +56,13 @@ func NewServer(s *store.Store, policy *auth.Policy, disc *discovery.Service, web
 func (s *Server) SetDevicesService(svc *devices.Service) {
 	if svc != nil {
 		s.devices = svc
+	}
+}
+
+// SetMetricsService attaches a custom data-dir-backed Metrics & GeoIP service.
+func (s *Server) SetMetricsService(svc *metrics.Service) {
+	if svc != nil {
+		s.metrics = svc
 	}
 }
 
@@ -109,6 +121,18 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("POST /api/v1/oui/download", s.policy.RequireAdmin(http.HandlerFunc(s.handleOUIDownload)))
 	s.mux.Handle("POST /api/v1/oui/upload", s.policy.RequireAdmin(http.HandlerFunc(s.handleOUIUpload)))
 	s.mux.Handle("PUT /api/v1/settings/devices", s.policy.RequireAdmin(http.HandlerFunc(s.handleUpdateDeviceSettings)))
+
+	// System & Node Metrics, Offline GeoIP & On-Demand External Connections (PRD 0003).
+	s.mux.Handle("GET /api/v1/metrics/overview", s.policy.RequireRead(http.HandlerFunc(s.handleMetricsOverview)))
+	s.mux.Handle("GET /api/v1/metrics/nodes/{id}", s.policy.RequireRead(http.HandlerFunc(s.handleMetricsNode)))
+	s.mux.Handle("GET /api/v1/metrics/stream", s.policy.RequireRead(http.HandlerFunc(s.handleMetricsStream)))
+	s.mux.Handle("GET /api/v1/connections/external/stream", s.policy.RequireRead(http.HandlerFunc(s.handleExternalConnectionsStream)))
+	s.mux.Handle("GET /api/v1/geoip/status", s.policy.RequireRead(http.HandlerFunc(s.handleGeoIPStatus)))
+	s.mux.Handle("GET /api/v1/settings/metrics", s.policy.RequireRead(http.HandlerFunc(s.handleGetMetricsSettings)))
+
+	s.mux.Handle("POST /api/v1/geoip/download-free", s.policy.RequireAdmin(http.HandlerFunc(s.handleGeoIPDownloadFree)))
+	s.mux.Handle("POST /api/v1/geoip/upload", s.policy.RequireAdmin(http.HandlerFunc(s.handleGeoIPUpload)))
+	s.mux.Handle("PUT /api/v1/settings/metrics", s.policy.RequireAdmin(http.HandlerFunc(s.handleUpdateMetricsSettings)))
 
 	// Environment & Inventory Read endpoints (PRD 0001 + PRD 0005 RequireRead).
 	s.mux.Handle("GET /api/v1/environment", s.policy.RequireRead(http.HandlerFunc(s.handleGetEnvironment)))

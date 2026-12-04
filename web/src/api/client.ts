@@ -621,6 +621,203 @@ export interface DeviceSyncSummary {
   warnings?: string[];
 }
 
+// Phase 5: System & Node Metrics, Offline GeoIP & External Connections (PRD 0003)
+export interface WANStatusSnapshot {
+  node_id: string;
+  wan_ifname: string;
+  status: string;
+  proto?: string;
+  ipv4?: string;
+  ipv6?: string;
+  gateway_ip?: string;
+  uptime_sec: number;
+  updated_at: string;
+}
+
+export interface TrafficBucket {
+  ts: string;
+  rx_bps: number;
+  tx_bps: number;
+  rx_bytes: number;
+  tx_bytes: number;
+}
+
+export interface TrafficBreakdownRow {
+  key: string;
+  label: string;
+  kind?: string;
+  vlan_id?: number;
+  ssid?: string;
+  rx_bps: number;
+  tx_bps: number;
+  peak_rx_bps: number;
+  peak_tx_bps: number;
+  rx_bytes_sum: number;
+  tx_bytes_sum: number;
+  rx_errors?: number;
+  tx_errors?: number;
+}
+
+export interface WANLatencyPoint {
+  target: string;
+  label?: string;
+  tier: string;
+  bucket_ts: string;
+  rtt_avg_ms: number;
+  rtt_min_ms: number;
+  rtt_max_ms: number;
+  jitter_ms: number;
+  packet_loss_pct: number;
+  samples: number;
+}
+
+export interface LatencyTargetSummary {
+  target: string;
+  label: string;
+  current_rtt_ms: number;
+  avg_rtt_ms: number;
+  min_rtt_ms: number;
+  max_rtt_ms: number;
+  jitter_ms: number;
+  packet_loss_pct: number;
+  series: WANLatencyPoint[];
+}
+
+export interface ClientCountPoint {
+  ts: string;
+  wifi: number;
+  wired: number;
+  total: number;
+}
+
+export interface OverviewMetrics {
+  range: string;
+  tier: string;
+  generated_at: string;
+  wan_status: WANStatusSnapshot[];
+  wan_reachability: 'healthy' | 'degraded' | 'down' | 'unknown';
+  current_wan_rx_bps: number;
+  current_wan_tx_bps: number;
+  peak_wan_rx_bps: number;
+  peak_wan_tx_bps: number;
+  total_wan_rx_bytes: number;
+  total_wan_tx_bytes: number;
+  wan_traffic_series: TrafficBucket[];
+  wan_latency: LatencyTargetSummary[];
+  vlan_traffic: TrafficBreakdownRow[];
+  ssid_traffic: TrafficBreakdownRow[];
+  wired_traffic: TrafficBreakdownRow;
+  online_total: number;
+  online_wifi: number;
+  online_wired: number;
+  client_series: ClientCountPoint[];
+}
+
+export interface NodeHealthPoint {
+  node_id: string;
+  tier: string;
+  bucket_ts: string;
+  load_1m: number;
+  load_5m: number;
+  load_15m: number;
+  cpu_pct: number;
+  mem_used_bytes: number;
+  mem_total_bytes: number;
+  uptime_sec: number;
+  temp_c?: number;
+  clients_wifi: number;
+  clients_wired: number;
+}
+
+export interface NodeMetricsDetail {
+  node_id: string;
+  node_name: string;
+  range: string;
+  tier: string;
+  latest_health?: NodeHealthPoint;
+  health_series: NodeHealthPoint[];
+  interfaces: TrafficBreakdownRow[];
+  vlan_traffic: TrafficBreakdownRow[];
+  ssid_traffic: TrafficBreakdownRow[];
+}
+
+export interface GeoIPStatus {
+  city_loaded: boolean;
+  asn_loaded: boolean;
+  city_type?: string;
+  city_build_at?: string;
+  city_file_size?: number;
+  asn_type?: string;
+  asn_build_at?: string;
+  asn_file_size?: number;
+  geoip_dir?: string;
+}
+
+export interface ExternalSourceDevice {
+  device_id?: string;
+  display_name: string;
+  ip: string;
+}
+
+export interface ExternalConnection {
+  remote_ip: string;
+  hostname?: string;
+  country_code?: string;
+  country_name?: string;
+  city?: string;
+  lat?: number;
+  lon?: number;
+  has_coords: boolean;
+  asn?: number;
+  as_org?: string;
+  protocols: string[];
+  ports: number[];
+  flow_count: number;
+  rx_bytes: number;
+  tx_bytes: number;
+  rx_bps: number;
+  tx_bps: number;
+  source_devices: ExternalSourceDevice[];
+  state: 'active' | 'fading';
+  first_seen_at: string;
+  last_active_at: string;
+  fading_since?: string;
+  closed_ago_sec?: number;
+  fade_progress: number;
+}
+
+export interface ExternalConnectionsSnapshot {
+  ts: string;
+  fade_ttl_sec: number;
+  geoip_status: GeoIPStatus;
+  home_lat?: number;
+  home_lon?: number;
+  home_label?: string;
+  gateway_node_id?: string;
+  gateway_node_name?: string;
+  conntrack_acct_enabled?: boolean;
+  active_count: number;
+  fading_count: number;
+  connections: ExternalConnection[];
+  notice?: string;
+}
+
+export interface LatencyTarget {
+  target: string;
+  label: string;
+  enabled: boolean;
+}
+
+export interface MetricsSettings {
+  poll_interval_sec: number;
+  latency_targets: LatencyTarget[];
+  external_fade_sec: number;
+  home_lat: number;
+  home_lon: number;
+  home_label?: string;
+  updated_at?: string;
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -936,6 +1133,34 @@ export const api = {
   getDeviceSettings: () => request<DeviceSettings>('/api/v1/settings/devices'),
   updateDeviceSettings: (cfg: DeviceSettings) =>
     request<DeviceSettings>('/api/v1/settings/devices', {
+      method: 'PUT',
+      body: JSON.stringify(cfg),
+    }),
+
+  // Phase 5: System & Node Metrics, Offline GeoIP & External Connections (PRD 0003)
+  getMetricsOverview: (range = '24h') =>
+    request<OverviewMetrics>(`/api/v1/metrics/overview?range=${encodeURIComponent(range)}`),
+  getNodeMetrics: (id: string, range = '24h') =>
+    request<NodeMetricsDetail>(`/api/v1/metrics/nodes/${encodeURIComponent(id)}?range=${encodeURIComponent(range)}`),
+  getGeoIPStatus: () => request<GeoIPStatus>('/api/v1/geoip/status'),
+  downloadFreeGeoIP: () => request<GeoIPStatus>('/api/v1/geoip/download-free', { method: 'POST' }),
+  uploadGeoIP: async (file: File): Promise<GeoIPStatus> => {
+    const form = new FormData();
+    form.append('file', file);
+    const resp = await fetch('/api/v1/geoip/upload', {
+      method: 'POST',
+      credentials: 'same-origin',
+      body: form,
+    });
+    const data = (await resp.json()) as Record<string, unknown>;
+    if (!resp.ok) {
+      throw new ApiError(resp.status, typeof data.error === 'string' ? data.error : 'Upload failed');
+    }
+    return data as unknown as GeoIPStatus;
+  },
+  getMetricsSettings: () => request<MetricsSettings>('/api/v1/settings/metrics'),
+  updateMetricsSettings: (cfg: MetricsSettings) =>
+    request<MetricsSettings>('/api/v1/settings/metrics', {
       method: 'PUT',
       body: JSON.stringify(cfg),
     }),

@@ -499,3 +499,99 @@ type DeviceUpdateInput struct {
 	ArchiveExempt *bool   `json:"archive_exempt,omitempty"`
 	Action        string  `json:"action,omitempty"` // "", "archive", "unarchive"
 }
+
+// LatencyTarget configures one external WAN probe destination (e.g. 1.1.1.1, 8.8.8.8).
+type LatencyTarget struct {
+	Target  string `json:"target"`
+	Label   string `json:"label"`
+	Enabled bool   `json:"enabled"`
+}
+
+// MetricsSettings stores polling cadence, WAN probe targets, fade TTL, and optional home map origin.
+type MetricsSettings struct {
+	PollIntervalSec int             `json:"poll_interval_sec"`
+	LatencyTargets  []LatencyTarget `json:"latency_targets"`
+	ExternalFadeSec int             `json:"external_fade_sec"`
+	HomeLat         float64         `json:"home_lat"`
+	HomeLon         float64         `json:"home_lon"`
+	HomeLabel       string          `json:"home_label,omitempty"`
+	UpdatedAt       time.Time       `json:"updated_at"`
+}
+
+// InterfaceCounterState persists the previous counter sample for wrap/reboot-safe deltas.
+type InterfaceCounterState struct {
+	NodeID    string
+	Ifname    string
+	RXBytes   uint64
+	TXBytes   uint64
+	RXPackets uint64
+	TXPackets uint64
+	RXErrors  uint64
+	TXErrors  uint64
+	CPUTotal  uint64
+	CPUIdle   uint64
+	SampledAt time.Time
+}
+
+// NodeHealthPoint represents one time-series sample of an OpenWRT node's load, CPU, RAM, temp, and clients.
+type NodeHealthPoint struct {
+	NodeID        string    `json:"node_id"`
+	Tier          string    `json:"tier"`
+	BucketTS      time.Time `json:"bucket_ts"`
+	Load1m        float64   `json:"load_1m"`
+	Load5m        float64   `json:"load_5m"`
+	Load15m       float64   `json:"load_15m"`
+	CPUPct        float64   `json:"cpu_pct"`
+	MemUsedBytes  uint64    `json:"mem_used_bytes"`
+	MemTotalBytes uint64    `json:"mem_total_bytes"`
+	UptimeSec     int64     `json:"uptime_sec"`
+	TempC         float64   `json:"temp_c,omitempty"`
+	ClientsWiFi   int       `json:"clients_wifi"`
+	ClientsWired  int       `json:"clients_wired"`
+}
+
+// InterfaceTrafficPoint represents one time-series sample of an interface's RX/TX throughput and byte volume.
+type InterfaceTrafficPoint struct {
+	NodeID     string    `json:"node_id"`
+	Ifname     string    `json:"ifname"`
+	Kind       string    `json:"kind"` // wan, vlan, wifi, wired, trunk, other
+	VLANID     int       `json:"vlan_id,omitempty"`
+	SSID       string    `json:"ssid,omitempty"`
+	Tier       string    `json:"tier"`
+	BucketTS   time.Time `json:"bucket_ts"`
+	RXBpsAvg   float64   `json:"rx_bps_avg"`
+	TXBpsAvg   float64   `json:"tx_bps_avg"`
+	RXBpsMax   float64   `json:"rx_bps_max"`
+	TXBpsMax   float64   `json:"tx_bps_max"`
+	RXBytesSum uint64    `json:"rx_bytes_sum"`
+	TXBytesSum uint64    `json:"tx_bytes_sum"`
+	RXErrors   uint64    `json:"rx_errors,omitempty"`
+	TXErrors   uint64    `json:"tx_errors,omitempty"`
+}
+
+// WANStatusSnapshot stores the latest observed WAN link status and public IPs on a gateway node.
+type WANStatusSnapshot struct {
+	NodeID    string    `json:"node_id"`
+	WANIfname string    `json:"wan_ifname"`
+	Status    string    `json:"status"` // up, down, degraded
+	Proto     string    `json:"proto,omitempty"`
+	IPv4      string    `json:"ipv4,omitempty"`
+	IPv6      string    `json:"ipv6,omitempty"`
+	GatewayIP string    `json:"gateway_ip,omitempty"`
+	UptimeSec int64     `json:"uptime_sec"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// WANLatencyPoint represents one time-series sample of external WAN latency & packet loss for one target.
+type WANLatencyPoint struct {
+	Target        string    `json:"target"`
+	Label         string    `json:"label,omitempty"`
+	Tier          string    `json:"tier"`
+	BucketTS      time.Time `json:"bucket_ts"`
+	RTTAvgMS      float64   `json:"rtt_avg_ms"`
+	RTTMinMS      float64   `json:"rtt_min_ms"`
+	RTTMaxMS      float64   `json:"rtt_max_ms"`
+	JitterMS      float64   `json:"jitter_ms"`
+	PacketLossPct float64   `json:"packet_loss_pct"`
+	Samples       int       `json:"samples"`
+}

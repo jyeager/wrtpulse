@@ -54,6 +54,7 @@ import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import AutoFixHighOutlinedIcon from '@mui/icons-material/AutoFixHighOutlined';
 import DevicesOutlinedIcon from '@mui/icons-material/DevicesOutlined';
+import SpeedOutlinedIcon from '@mui/icons-material/SpeedOutlined';
 import CloudDownloadOutlinedIcon from '@mui/icons-material/CloudDownloadOutlined';
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
 
@@ -69,6 +70,8 @@ import {
   AuthSessionItem,
   AuthSettings,
   DeviceSettings,
+  GeoIPStatus,
+  MetricsSettings,
   OpenWRTNode,
   OUIStatus,
   ReverseProxyConfig,
@@ -184,6 +187,24 @@ export function SettingsPage() {
   const [ouiStatus, setOuiStatus] = useState<OUIStatus | null>(null);
   const [updatingOUI, setUpdatingOUI] = useState(false);
 
+  // Metrics & Offline GeoIP state (PRD 0003)
+  const [metricsCfg, setMetricsCfg] = useState<MetricsSettings>({
+    poll_interval_sec: 10,
+    latency_targets: [
+      { target: '1.1.1.1', label: 'Cloudflare DNS', enabled: true },
+      { target: '8.8.8.8', label: 'Google DNS', enabled: true },
+    ],
+    external_fade_sec: 120,
+    home_lat: 0,
+    home_lon: 0,
+    home_label: '',
+  });
+  const [newTargetHost, setNewTargetHost] = useState('');
+  const [newTargetLabel, setNewTargetLabel] = useState('');
+  const [savingMetrics, setSavingMetrics] = useState(false);
+  const [geoStatus, setGeoStatus] = useState<GeoIPStatus | null>(null);
+  const [updatingGeo, setUpdatingGeo] = useState(false);
+
   const hydrateAuthForm = (resp: { settings: AuthSettings; oidc_redirect_uri: string; github_redirect_uri: string }) => {
     const s = resp.settings;
     setAuthSettings(s);
@@ -234,7 +255,7 @@ export function SettingsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [authResp, allowResp, sessResp, auditResp, rpResp, nodesResp, devCfgResp, ouiResp] = await Promise.all([
+      const [authResp, allowResp, sessResp, auditResp, rpResp, nodesResp, devCfgResp, ouiResp, metCfgResp, geoResp] = await Promise.all([
         api.getAuthSettings(),
         api.listAllowlist(),
         api.listSessions(),
@@ -243,6 +264,8 @@ export function SettingsPage() {
         api.listNodes(),
         api.getDeviceSettings(),
         api.getOUIStatus(),
+        api.getMetricsSettings(),
+        api.getGeoIPStatus(),
       ]);
       hydrateAuthForm(authResp);
       setAllowlist(allowResp);
@@ -252,6 +275,8 @@ export function SettingsPage() {
       setNodes(nodesResp.nodes);
       setDevSettings(devCfgResp);
       setOuiStatus(ouiResp);
+      setMetricsCfg(metCfgResp);
+      setGeoStatus(geoResp);
       if (!rpResp.node_id && nodesResp.nodes.length > 0) {
         const gw = nodesResp.nodes.find((n) => (n.role_override || n.facts?.inferred_role) === 'gateway') ?? nodesResp.nodes[0];
         setRpNodeID(gw.id);
@@ -562,6 +587,48 @@ export function SettingsPage() {
     }
   };
 
+  const handleSaveMetricsCfg = async () => {
+    setSavingMetrics(true);
+    setError(null);
+    try {
+      const saved = await api.updateMetricsSettings(metricsCfg);
+      setMetricsCfg(saved);
+      setToast('Metrics & WAN latency settings saved');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to save metrics settings');
+    } finally {
+      setSavingMetrics(false);
+    }
+  };
+
+  const handleDownloadGeoIP = async () => {
+    setUpdatingGeo(true);
+    setError(null);
+    try {
+      const st = await api.downloadFreeGeoIP();
+      setGeoStatus(st);
+      setToast('Downloaded & hot-reloaded offline DB-IP Lite GeoIP database');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to download GeoIP database');
+    } finally {
+      setUpdatingGeo(false);
+    }
+  };
+
+  const handleUploadGeoIP = async (file: File) => {
+    setUpdatingGeo(true);
+    setError(null);
+    try {
+      const st = await api.uploadGeoIP(file);
+      setGeoStatus(st);
+      setToast('Uploaded & hot-reloaded offline .mmdb GeoIP database');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to upload .mmdb file');
+    } finally {
+      setUpdatingGeo(false);
+    }
+  };
+
   if (!auth?.can_edit) {
     return (
       <Card sx={{ maxWidth: 640, mx: 'auto', mt: 2 }}>
@@ -612,6 +679,7 @@ export function SettingsPage() {
           <Tab icon={<HistoryOutlinedIcon />} iconPosition="start" label={`Sessions & Audit (${sessions.length})`} />
           <Tab icon={<PublicOutlinedIcon />} iconPosition="start" label="OpenWRT Reverse Proxy & DDNS" />
           <Tab icon={<DevicesOutlinedIcon />} iconPosition="start" label="Devices & MAC OUI" />
+          <Tab icon={<SpeedOutlinedIcon />} iconPosition="start" label="Metrics & GeoIP" />
         </Tabs>
       </Box>
 
@@ -1695,6 +1763,216 @@ export function SettingsPage() {
                         </Stack>
                         <Typography variant="caption" color="text.secondary">
                           Updating hot-reloads the in-memory lookup table immediately without restarting wrtpulse and automatically backfills previously unknown vendors.
+                        </Typography>
+                      </Stack>
+                    </CardContent>
+                  </Card>
+                </Grid>
+              </Grid>
+            </Stack>
+          )}
+
+          {/* TAB 5: METRICS & OFFLINE GEOIP */}
+          {tab === 5 && (
+            <Stack spacing={2.5}>
+              <Grid container spacing={2.5}>
+                <Grid size={{ xs: 12, lg: 6 }}>
+                  <Card variant="outlined" sx={{ height: '100%' }}>
+                    <CardContent>
+                      <Stack spacing={2}>
+                        <Typography variant="h6">Metrics Polling, Latency Targets &amp; Map Origin</Typography>
+                        <Grid container spacing={1.5}>
+                          <Grid size={{ xs: 6 }}>
+                            <TextField
+                              label="Background Poll Interval (sec)"
+                              type="number"
+                              size="small"
+                              fullWidth
+                              helperText="Default 10s (5–300s)"
+                              value={metricsCfg.poll_interval_sec}
+                              onChange={(e) => setMetricsCfg({ ...metricsCfg, poll_interval_sec: Number(e.target.value) })}
+                            />
+                          </Grid>
+                          <Grid size={{ xs: 6 }}>
+                            <TextField
+                              label="External Fade Window (sec)"
+                              type="number"
+                              size="small"
+                              fullWidth
+                              helperText="Default 120s (30–600s)"
+                              value={metricsCfg.external_fade_sec}
+                              onChange={(e) => setMetricsCfg({ ...metricsCfg, external_fade_sec: Number(e.target.value) })}
+                            />
+                          </Grid>
+                        </Grid>
+
+                        <Divider />
+                        <Typography variant="subtitle2">WAN Latency Probe Targets</Typography>
+                        <Stack spacing={1}>
+                          {metricsCfg.latency_targets.map((t, idx) => (
+                            <Stack key={`${t.target}-${idx}`} direction="row" spacing={1} alignItems="center">
+                              <Switch
+                                size="small"
+                                checked={t.enabled}
+                                onChange={(e) => {
+                                  const next = [...metricsCfg.latency_targets];
+                                  next[idx] = { ...t, enabled: e.target.checked };
+                                  setMetricsCfg({ ...metricsCfg, latency_targets: next });
+                                }}
+                              />
+                              <Typography variant="body2" fontFamily="monospace" sx={{ minWidth: 96 }}>
+                                {t.target}
+                              </Typography>
+                              <Typography variant="body2" color="text.secondary" sx={{ flexGrow: 1 }}>
+                                {t.label}
+                              </Typography>
+                              <IconButton
+                                size="small"
+                                color="error"
+                                onClick={() =>
+                                  setMetricsCfg({
+                                    ...metricsCfg,
+                                    latency_targets: metricsCfg.latency_targets.filter((_, i) => i !== idx),
+                                  })
+                                }
+                              >
+                                <DeleteOutlineIcon fontSize="small" />
+                              </IconButton>
+                            </Stack>
+                          ))}
+                          <Stack direction="row" spacing={1}>
+                            <TextField
+                              size="small"
+                              label="Target IP / Host"
+                              placeholder="9.9.9.9"
+                              value={newTargetHost}
+                              onChange={(e) => setNewTargetHost(e.target.value)}
+                            />
+                            <TextField
+                              size="small"
+                              label="Label"
+                              placeholder="Quad9 DNS"
+                              value={newTargetLabel}
+                              onChange={(e) => setNewTargetLabel(e.target.value)}
+                            />
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              onClick={() => {
+                                if (!newTargetHost.trim()) return;
+                                setMetricsCfg({
+                                  ...metricsCfg,
+                                  latency_targets: [
+                                    ...metricsCfg.latency_targets,
+                                    { target: newTargetHost.trim(), label: newTargetLabel.trim() || newTargetHost.trim(), enabled: true },
+                                  ],
+                                });
+                                setNewTargetHost('');
+                                setNewTargetLabel('');
+                              }}
+                            >
+                              Add
+                            </Button>
+                          </Stack>
+                        </Stack>
+
+                        <Divider />
+                        <Typography variant="subtitle2">Optional Home Map Origin (Never Auto-Transmitted)</Typography>
+                        <Grid container spacing={1.5}>
+                          <Grid size={{ xs: 4 }}>
+                            <TextField
+                              label="Latitude"
+                              type="number"
+                              size="small"
+                              fullWidth
+                              value={metricsCfg.home_lat}
+                              onChange={(e) => setMetricsCfg({ ...metricsCfg, home_lat: Number(e.target.value) })}
+                            />
+                          </Grid>
+                          <Grid size={{ xs: 4 }}>
+                            <TextField
+                              label="Longitude"
+                              type="number"
+                              size="small"
+                              fullWidth
+                              value={metricsCfg.home_lon}
+                              onChange={(e) => setMetricsCfg({ ...metricsCfg, home_lon: Number(e.target.value) })}
+                            />
+                          </Grid>
+                          <Grid size={{ xs: 4 }}>
+                            <TextField
+                              label="City Label"
+                              size="small"
+                              fullWidth
+                              value={metricsCfg.home_label ?? ''}
+                              onChange={(e) => setMetricsCfg({ ...metricsCfg, home_label: e.target.value })}
+                            />
+                          </Grid>
+                        </Grid>
+
+                        <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+                          <Button variant="contained" onClick={handleSaveMetricsCfg} disabled={savingMetrics}>
+                            {savingMetrics ? 'Saving…' : 'Save Metrics Settings'}
+                          </Button>
+                        </Box>
+                      </Stack>
+                    </CardContent>
+                  </Card>
+                </Grid>
+
+                <Grid size={{ xs: 12, lg: 6 }}>
+                  <Card variant="outlined" sx={{ height: '100%' }}>
+                    <CardContent>
+                      <Stack spacing={2}>
+                        <Typography variant="h6">Offline GeoIP (.mmdb) Database</Typography>
+                        <Alert severity="info">
+                          All GeoIP &amp; ASN lookups run strictly <strong>offline</strong> against local <code>.mmdb</code> files in <code>/data/geoip/</code> (compatible with DB-IP Lite and MaxMind GeoLite2).
+                        </Alert>
+                        {geoStatus && (
+                          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                            <Chip
+                              size="small"
+                              color={geoStatus.city_loaded ? 'success' : 'warning'}
+                              label={geoStatus.city_loaded ? `City DB: ${geoStatus.city_type}` : 'City .mmdb not installed'}
+                            />
+                            <Chip
+                              size="small"
+                              color={geoStatus.asn_loaded ? 'success' : 'default'}
+                              variant="outlined"
+                              label={geoStatus.asn_loaded ? `ASN DB: ${geoStatus.asn_type}` : 'ASN .mmdb optional'}
+                            />
+                          </Stack>
+                        )}
+                        <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
+                          <Button
+                            variant="contained"
+                            startIcon={<CloudDownloadOutlinedIcon />}
+                            onClick={handleDownloadGeoIP}
+                            disabled={updatingGeo}
+                          >
+                            {updatingGeo ? 'Downloading…' : 'Download Free DB-IP Lite (.mmdb)'}
+                          </Button>
+                          <Button
+                            variant="outlined"
+                            component="label"
+                            startIcon={<UploadFileOutlinedIcon />}
+                            disabled={updatingGeo}
+                          >
+                            Upload .mmdb / .mmdb.gz
+                            <input
+                              type="file"
+                              hidden
+                              accept=".mmdb,.gz"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) void handleUploadGeoIP(f);
+                                e.target.value = '';
+                              }}
+                            />
+                          </Button>
+                        </Stack>
+                        <Typography variant="caption" color="text.secondary">
+                          Hot-reloads immediately into memory without restarting wrtpulse. Retention tiers are automatic: raw 30s (24h) → 5m rollups (7d) → 1h rollups (30d).
                         </Typography>
                       </Stack>
                     </CardContent>

@@ -25,7 +25,7 @@ yarn-debug.log*
 pnpm-debug.log*
 
 # Local runtime data & databases
-data/
+/data/
 *.db
 *.db-shm
 *.db-wal

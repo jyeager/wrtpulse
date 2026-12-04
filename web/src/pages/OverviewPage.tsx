@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Alert,
@@ -8,50 +8,129 @@ import {
   CardContent,
   Chip,
   CircularProgress,
+  Grid2 as Grid,
   List,
   ListItem,
   ListItemText,
   Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TableSortLabel,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
+  useTheme,
 } from '@mui/material';
 import RouterOutlinedIcon from '@mui/icons-material/RouterOutlined';
 import LanOutlinedIcon from '@mui/icons-material/LanOutlined';
 import DnsOutlinedIcon from '@mui/icons-material/DnsOutlined';
 import WifiOutlinedIcon from '@mui/icons-material/WifiOutlined';
 import HubOutlinedIcon from '@mui/icons-material/HubOutlined';
+import DevicesOutlinedIcon from '@mui/icons-material/DevicesOutlined';
+import PublicOutlinedIcon from '@mui/icons-material/PublicOutlined';
 import AddIcon from '@mui/icons-material/Add';
 import RefreshIcon from '@mui/icons-material/Refresh';
 
-import { api, EnvironmentChange, EnvironmentSnapshot } from '../api/client';
+import { api, EnvironmentChange, EnvironmentSnapshot, OverviewMetrics } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { buildVLANColorMap } from '../components/vlanColors';
+import { TimeSeriesChart } from '../components/TimeSeriesChart';
+
+function formatBps(bps: number): string {
+  if (!Number.isFinite(bps) || bps <= 0) return '0 bps';
+  if (bps >= 1_000_000_000) return `${(bps / 1_000_000_000).toFixed(2)} Gbps`;
+  if (bps >= 1_000_000) return `${(bps / 1_000_000).toFixed(2)} Mbps`;
+  if (bps >= 1_000) return `${(bps / 1_000).toFixed(1)} Kbps`;
+  return `${Math.round(bps)} bps`;
+}
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes >= 1_073_741_824) return `${(bytes / 1_073_741_824).toFixed(2)} GB`;
+  if (bytes >= 1_048_576) return `${(bytes / 1_048_576).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${bytes} B`;
+}
+
+function formatUptime(sec: number): string {
+  if (!sec || sec <= 0) return '—';
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}m`;
+  return `${m}m`;
+}
 
 export function OverviewPage() {
   const navigate = useNavigate();
+  const theme = useTheme();
   const { auth } = useAuth();
   const canEdit = auth?.can_edit ?? false;
 
   const [env, setEnv] = useState<EnvironmentSnapshot | null>(null);
   const [changes, setChanges] = useState<EnvironmentChange[]>([]);
+  const [metrics, setMetrics] = useState<OverviewMetrics | null>(null);
+  const [range, setRange] = useState('24h');
   const [loading, setLoading] = useState(true);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [vlanSort, setVlanSort] = useState<{ field: 'label' | 'rx' | 'tx' | 'total'; dir: 'asc' | 'desc' }>({
+    field: 'total',
+    dir: 'desc',
+  });
+  const [wifiSort, setWifiSort] = useState<{ field: 'label' | 'rx' | 'tx' | 'total'; dir: 'asc' | 'desc' }>({
+    field: 'total',
+    dir: 'desc',
+  });
 
   const load = useCallback(async () => {
     try {
       setError(null);
-      const [envData, chgData] = await Promise.all([api.getEnvironment(), api.listChanges()]);
+      const [envData, chgData, metData] = await Promise.all([
+        api.getEnvironment(),
+        api.listChanges(),
+        api.getMetricsOverview(range).catch(() => null),
+      ]);
       setEnv(envData);
       setChanges(chgData.changes);
+      if (metData) setMetrics(metData);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load environment');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [range]);
 
   useEffect(() => {
     void load();
-  }, [load]);
+    const refreshMetrics = () => {
+      void api.getMetricsOverview(range).then(setMetrics).catch(() => {});
+    };
+
+    // Fallback 10s poll so live data always refreshes quickly even if an SSE connection drops.
+    const pollTimer = window.setInterval(refreshMetrics, 10_000);
+
+    // Subscribe to live 30s metrics ticks while Overview is open for immediate updates.
+    if (typeof EventSource === 'undefined') {
+      return () => window.clearInterval(pollTimer);
+    }
+    const es = new EventSource('/api/v1/metrics/stream', { withCredentials: true });
+    es.onmessage = refreshMetrics;
+    return () => {
+      es.close();
+      window.clearInterval(pollTimer);
+    };
+  }, [load, range]);
+
+  const vlanColorMap = useMemo(() => {
+    const ids = Array.from(new Set((env?.vlans ?? []).map((v) => v.vlan_id).filter((v) => v > 0))).sort((a, b) => a - b);
+    return buildVLANColorMap(ids, theme.palette.mode);
+  }, [env, theme.palette.mode]);
 
   const handleRescan = async () => {
     setScanning(true);
@@ -78,29 +157,117 @@ export function OverviewPage() {
   }
 
   const cards = [
-    { label: 'OpenWRT Nodes', value: env?.nodes.length ?? 0, icon: <RouterOutlinedIcon color="primary" />, to: '/nodes' },
-    { label: 'VLANs', value: env?.vlans.length ?? 0, icon: <LanOutlinedIcon color="primary" />, to: '/vlans' },
-    { label: 'DHCP Servers', value: env?.dhcp_servers.length ?? 0, icon: <DnsOutlinedIcon color="primary" />, to: '/dhcp' },
-    { label: 'Wi-Fi Networks', value: env?.wireless_vifs.length ?? 0, icon: <WifiOutlinedIcon color="primary" />, to: '/wireless' },
-    { label: 'Topology Links', value: (env?.topology_links ?? []).filter((l) => !l.suppressed).length, icon: <HubOutlinedIcon color="primary" />, to: '/topology' },
+    { label: 'Nodes', value: env?.nodes.length ?? 0, icon: <RouterOutlinedIcon fontSize="small" color="primary" />, to: '/nodes' },
+    {
+      label: 'Devices',
+      value: metrics?.online_total ?? 0,
+      sub: metrics ? `${metrics.online_wifi}W/${metrics.online_wired}E` : undefined,
+      icon: <DevicesOutlinedIcon fontSize="small" color="primary" />,
+      to: '/devices',
+    },
+    { label: 'VLANs', value: env?.vlans.length ?? 0, icon: <LanOutlinedIcon fontSize="small" color="primary" />, to: '/vlans' },
+    { label: 'DHCP', value: env?.dhcp_servers.length ?? 0, icon: <DnsOutlinedIcon fontSize="small" color="primary" />, to: '/dhcp' },
+    { label: 'Wi-Fi', value: env?.wireless_vifs.length ?? 0, icon: <WifiOutlinedIcon fontSize="small" color="primary" />, to: '/wireless' },
+    {
+      label: 'Topology',
+      value: (env?.topology_links ?? []).filter((l) => !l.suppressed).length,
+      icon: <HubOutlinedIcon fontSize="small" color="primary" />,
+      to: '/topology',
+    },
   ];
+
+  const wanSeries = metrics?.wan_traffic_series ?? [];
+  const latTargets = metrics?.wan_latency ?? [];
+  const latColors = [theme.palette.primary.main, theme.palette.warning.main, theme.palette.secondary.main];
+
+  // Align latency targets onto a shared sorted timestamp axis for synchronized crosshair hover.
+  const latTsSet = new Set<string>();
+  for (const t of latTargets) {
+    for (const p of t.series) latTsSet.add(p.bucket_ts);
+  }
+  const latTimestamps = Array.from(latTsSet).sort();
+  const latChartSeries = latTargets.map((t, idx) => {
+    const byTS = new Map<string, number>();
+    for (const p of t.series) byTS.set(p.bucket_ts, p.rtt_avg_ms);
+    let lastVal = 0;
+    const values = latTimestamps.map((ts) => {
+      const v = byTS.get(ts);
+      if (v !== undefined) {
+        lastVal = v;
+        return v;
+      }
+      return lastVal;
+    });
+    return {
+      key: t.target,
+      label: t.label || t.target,
+      color: latColors[idx % latColors.length],
+      values,
+    };
+  });
+
+  const reachColor =
+    metrics?.wan_reachability === 'healthy'
+      ? 'success'
+      : metrics?.wan_reachability === 'degraded'
+        ? 'warning'
+        : metrics?.wan_reachability === 'down'
+          ? 'error'
+          : 'default';
 
   return (
     <Stack spacing={3}>
-      <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} spacing={1.5}>
+      <Stack
+        direction={{ xs: 'column', sm: 'row' }}
+        justifyContent="space-between"
+        alignItems={{ xs: 'stretch', sm: 'center' }}
+        spacing={1.5}
+      >
         <Box>
-          <Typography variant="h5" gutterBottom>
-            Environment Overview
-          </Typography>
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+            <Typography variant="h5" fontWeight={700}>
+              Environment Overview
+            </Typography>
+            {metrics?.generated_at && (
+              <Chip
+                size="small"
+                color="success"
+                variant="outlined"
+                label={`Live · ${new Date(metrics.generated_at).toLocaleTimeString()}`}
+              />
+            )}
+          </Stack>
           <Typography variant="body2" color="text.secondary">
-            Hydrated from persistent SQLite storage on startup.
+            Live WAN health, throughput, external latency, traffic breakdowns, and inventory.
           </Typography>
         </Box>
-        {canEdit && (env?.nodes.length ?? 0) > 0 && (
-          <Button variant="outlined" startIcon={<RefreshIcon />} disabled={scanning} onClick={() => void handleRescan()}>
-            {scanning ? 'Rescanning...' : 'Rescan Environment'}
+        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+          <ToggleButtonGroup
+            size="small"
+            exclusive
+            value={range}
+            onChange={(_, v: string | null) => v && setRange(v)}
+          >
+            {['1h', '6h', '24h', '7d', '30d'].map((r) => (
+              <ToggleButton key={r} value={r}>
+                {r}
+              </ToggleButton>
+            ))}
+          </ToggleButtonGroup>
+          <Button
+            variant="contained"
+            size="small"
+            startIcon={<PublicOutlinedIcon />}
+            onClick={() => navigate('/connections')}
+          >
+            External Connections Map
           </Button>
-        )}
+          {canEdit && (env?.nodes.length ?? 0) > 0 && (
+            <Button variant="outlined" size="small" startIcon={<RefreshIcon />} disabled={scanning} onClick={() => void handleRescan()}>
+              {scanning ? 'Rescanning…' : 'Rescan'}
+            </Button>
+          )}
+        </Stack>
       </Stack>
 
       {(env?.nodes.length ?? 0) === 0 && (
@@ -116,21 +283,22 @@ export function OverviewPage() {
         </Alert>
       )}
 
+      {/* Compact Single-Line Inventory Strip */}
       <Box
         sx={{
           display: 'grid',
           gridTemplateColumns: {
-            xs: '1fr',
-            sm: 'repeat(2, minmax(0, 1fr))',
-            md: 'repeat(3, minmax(0, 1fr))',
-            lg: 'repeat(5, minmax(0, 1fr))',
+            xs: 'repeat(2, minmax(0, 1fr))',
+            sm: 'repeat(3, minmax(0, 1fr))',
+            lg: 'repeat(6, minmax(0, 1fr))',
           },
-          gap: 2,
+          gap: 1.25,
         }}
       >
         {cards.map((c) => (
           <Card
             key={c.label}
+            variant="outlined"
             onClick={() => navigate(c.to)}
             sx={{
               cursor: 'pointer',
@@ -138,29 +306,358 @@ export function OverviewPage() {
               '&:hover': { borderColor: 'primary.main', transform: 'translateY(-1px)' },
             }}
           >
-            <CardContent>
-              <Stack direction="row" justifyContent="space-between" alignItems="center" mb={1}>
-                <Typography variant="body2" color="text.secondary">
-                  {c.label}
-                </Typography>
-                {c.icon}
+            <CardContent sx={{ py: 0.9, px: 1.25, '&:last-child': { pb: 0.9 } }}>
+              <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
+                <Stack direction="row" alignItems="center" spacing={0.75} sx={{ minWidth: 0 }}>
+                  {c.icon}
+                  <Typography variant="body2" color="text.secondary" noWrap>
+                    {c.label}
+                  </Typography>
+                </Stack>
+                <Stack direction="row" alignItems="baseline" spacing={0.5} sx={{ flexShrink: 0 }}>
+                  <Typography variant="subtitle1" fontWeight={700} lineHeight={1}>
+                    {c.value}
+                  </Typography>
+                  {c.sub && (
+                    <Typography variant="caption" color="text.secondary" sx={{ fontSize: 10 }}>
+                      ({c.sub})
+                    </Typography>
+                  )}
+                </Stack>
               </Stack>
-              <Typography variant="h4" fontWeight={600}>
-                {c.value}
-              </Typography>
             </CardContent>
           </Card>
         ))}
       </Box>
 
+      {/* WAN STATUS, THROUGHPUT & LATENCY ROW */}
+      {metrics && (env?.nodes.length ?? 0) > 0 && (
+        <Grid container spacing={2.5}>
+          {/* WAN Status & Traffic Chart */}
+          <Grid size={{ xs: 12, lg: 7 }}>
+            <Card variant="outlined" sx={{ height: '100%' }}>
+              <CardContent>
+                <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 1.25 }}>
+                  <Stack direction="row" spacing={1} alignItems="baseline" flexWrap="wrap" useFlexGap>
+                    <Typography variant="h6">WAN Status &amp; Throughput ({range})</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Updated{' '}
+                      {new Date(
+                        wanSeries.length > 0 ? wanSeries[wanSeries.length - 1].ts : metrics.generated_at,
+                      ).toLocaleTimeString()}
+                    </Typography>
+                  </Stack>
+                  <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                    <Chip size="small" color={reachColor} label={`WAN: ${metrics.wan_reachability}`} />
+                    {metrics.wan_status.map((w) => (
+                      <Chip
+                        key={`${w.node_id}-${w.wan_ifname}`}
+                        size="small"
+                        variant="outlined"
+                        color={w.status === 'up' ? 'success' : 'error'}
+                        label={`${w.wan_ifname}: ${w.ipv4 || w.ipv6 || w.status}${w.uptime_sec ? ` · ${formatUptime(w.uptime_sec)}` : ''}`}
+                      />
+                    ))}
+                  </Stack>
+                </Stack>
+
+                <Stack spacing={0.5} sx={{ mb: 1.5 }}>
+                  <Stack direction="row" spacing={1.25} alignItems="baseline" flexWrap="wrap" useFlexGap>
+                    <Box sx={{ width: 9, height: 9, borderRadius: '50%', bgcolor: 'primary.main', alignSelf: 'center' }} />
+                    <Typography variant="body2" color="text.secondary" sx={{ minWidth: 100 }}>
+                      Download (RX)
+                    </Typography>
+                    <Typography variant="subtitle2" fontWeight={700} color="primary.main" sx={{ minWidth: 92 }}>
+                      {formatBps(metrics.current_wan_rx_bps)}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Peak {formatBps(metrics.peak_wan_rx_bps)} · Total {formatBytes(metrics.total_wan_rx_bytes)}
+                    </Typography>
+                  </Stack>
+                  <Stack direction="row" spacing={1.25} alignItems="baseline" flexWrap="wrap" useFlexGap>
+                    <Box sx={{ width: 9, height: 9, borderRadius: '50%', bgcolor: 'success.main', alignSelf: 'center' }} />
+                    <Typography variant="body2" color="text.secondary" sx={{ minWidth: 100 }}>
+                      Upload (TX)
+                    </Typography>
+                    <Typography variant="subtitle2" fontWeight={700} color="success.main" sx={{ minWidth: 92 }}>
+                      {formatBps(metrics.current_wan_tx_bps)}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Peak {formatBps(metrics.peak_wan_tx_bps)} · Total {formatBytes(metrics.total_wan_tx_bytes)}
+                    </Typography>
+                  </Stack>
+                </Stack>
+
+                <TimeSeriesChart
+                  timestamps={wanSeries.map((b) => b.ts)}
+                  series={[
+                    {
+                      key: 'rx',
+                      label: 'Download (RX)',
+                      color: theme.palette.primary.main,
+                      values: wanSeries.map((b) => b.rx_bps),
+                    },
+                    {
+                      key: 'tx',
+                      label: 'Upload (TX)',
+                      color: theme.palette.success.main,
+                      values: wanSeries.map((b) => b.tx_bps),
+                    },
+                  ]}
+                  height={180}
+                  minMaxY={100_000}
+                  formatY={formatBps}
+                  range={range}
+                  emptyMessage="Collecting live WAN throughput samples…"
+                />
+              </CardContent>
+            </Card>
+          </Grid>
+
+          {/* WAN External Latency & Packet Loss */}
+          <Grid size={{ xs: 12, lg: 5 }}>
+            <Card variant="outlined" sx={{ height: '100%' }}>
+              <CardContent>
+                <Typography variant="h6" gutterBottom>
+                  WAN External Latency &amp; Loss
+                </Typography>
+                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
+                  {latTargets.length === 0 ? (
+                    <Typography variant="caption" color="text.secondary">
+                      Running initial latency probes (1.1.1.1, 8.8.8.8)…
+                    </Typography>
+                  ) : (
+                    latTargets.map((t, idx) => (
+                      <Chip
+                        key={t.target}
+                        size="small"
+                        variant="outlined"
+                        sx={{ borderColor: latColors[idx % latColors.length] }}
+                        label={`${t.label || t.target}: ${t.current_rtt_ms.toFixed(1)}ms · jitter ${t.jitter_ms.toFixed(1)}ms · loss ${t.packet_loss_pct.toFixed(0)}%`}
+                      />
+                    ))
+                  )}
+                </Stack>
+
+                <TimeSeriesChart
+                  timestamps={latTimestamps}
+                  series={latChartSeries}
+                  height={180}
+                  minMaxY={25}
+                  formatY={(v) => `${v.toFixed(v >= 10 ? 0 : 1)} ms`}
+                  formatTooltipValue={(v) => `${v.toFixed(1)} ms`}
+                  range={range}
+                  emptyMessage="Collecting WAN latency samples…"
+                />
+              </CardContent>
+            </Card>
+          </Grid>
+
+          {/* Traffic Breakdowns: Per-VLAN, Per-SSID & Wired Total */}
+          {(() => {
+            type SortField = 'label' | 'rx' | 'tx' | 'total';
+            const toggleSort = (
+              cur: { field: SortField; dir: 'asc' | 'desc' },
+              field: SortField,
+            ): { field: SortField; dir: 'asc' | 'desc' } =>
+              cur.field === field
+                ? { field, dir: cur.dir === 'asc' ? 'desc' : 'asc' }
+                : { field, dir: field === 'label' ? 'asc' : 'desc' };
+
+            const sortRows = <T extends { label: string; rx_bps: number; tx_bps: number; rx_bytes_sum: number; tx_bytes_sum: number }>(
+              rows: T[],
+              sort: { field: SortField; dir: 'asc' | 'desc' },
+            ): T[] => {
+              const mult = sort.dir === 'asc' ? 1 : -1;
+              return [...rows].sort((a, b) => {
+                switch (sort.field) {
+                  case 'label':
+                    return mult * a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' });
+                  case 'rx':
+                    return mult * (a.rx_bps - b.rx_bps);
+                  case 'tx':
+                    return mult * (a.tx_bps - b.tx_bps);
+                  case 'total':
+                  default:
+                    return mult * (a.rx_bytes_sum + a.tx_bytes_sum - (b.rx_bytes_sum + b.tx_bytes_sum));
+                }
+              });
+            };
+
+            const sortedVLANs = sortRows(metrics.vlan_traffic, vlanSort);
+            const networkRows = sortRows(
+              [
+                { ...metrics.wired_traffic, isWired: true, displayLabel: metrics.wired_traffic.label },
+                ...metrics.ssid_traffic.map((r) => ({ ...r, isWired: false, displayLabel: `Wi-Fi: ${r.label}` })),
+              ],
+              wifiSort,
+            );
+
+            return (
+              <>
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <Card variant="outlined" sx={{ height: '100%' }}>
+                    <CardContent>
+                      <Typography variant="h6" gutterBottom>
+                        Traffic by VLAN ({range})
+                      </Typography>
+                      <TableContainer>
+                        <Table size="small">
+                          <TableHead>
+                            <TableRow>
+                              <TableCell sortDirection={vlanSort.field === 'label' ? vlanSort.dir : false}>
+                                <TableSortLabel
+                                  active={vlanSort.field === 'label'}
+                                  direction={vlanSort.field === 'label' ? vlanSort.dir : 'asc'}
+                                  onClick={() => setVlanSort((s) => toggleSort(s, 'label'))}
+                                >
+                                  VLAN
+                                </TableSortLabel>
+                              </TableCell>
+                              <TableCell align="right" sortDirection={vlanSort.field === 'rx' ? vlanSort.dir : false}>
+                                <TableSortLabel
+                                  active={vlanSort.field === 'rx'}
+                                  direction={vlanSort.field === 'rx' ? vlanSort.dir : 'desc'}
+                                  onClick={() => setVlanSort((s) => toggleSort(s, 'rx'))}
+                                >
+                                  RX Rate
+                                </TableSortLabel>
+                              </TableCell>
+                              <TableCell align="right" sortDirection={vlanSort.field === 'tx' ? vlanSort.dir : false}>
+                                <TableSortLabel
+                                  active={vlanSort.field === 'tx'}
+                                  direction={vlanSort.field === 'tx' ? vlanSort.dir : 'desc'}
+                                  onClick={() => setVlanSort((s) => toggleSort(s, 'tx'))}
+                                >
+                                  TX Rate
+                                </TableSortLabel>
+                              </TableCell>
+                              <TableCell align="right" sortDirection={vlanSort.field === 'total' ? vlanSort.dir : false}>
+                                <TableSortLabel
+                                  active={vlanSort.field === 'total'}
+                                  direction={vlanSort.field === 'total' ? vlanSort.dir : 'desc'}
+                                  onClick={() => setVlanSort((s) => toggleSort(s, 'total'))}
+                                >
+                                  Total ({range})
+                                </TableSortLabel>
+                              </TableCell>
+                            </TableRow>
+                          </TableHead>
+                          <TableBody>
+                            {sortedVLANs.length === 0 ? (
+                              <TableRow>
+                                <TableCell colSpan={4} align="center" sx={{ py: 2, color: 'text.secondary' }}>
+                                  Collecting VLAN interface counters…
+                                </TableCell>
+                              </TableRow>
+                            ) : (
+                              sortedVLANs.map((row) => {
+                                const c = row.vlan_id ? vlanColorMap.get(row.vlan_id) : undefined;
+                                return (
+                                  <TableRow key={row.key}>
+                                    <TableCell>
+                                      <Chip
+                                        size="small"
+                                        label={row.label}
+                                        variant="outlined"
+                                        sx={c ? { borderColor: c, color: c } : undefined}
+                                      />
+                                    </TableCell>
+                                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{formatBps(row.rx_bps)}</TableCell>
+                                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{formatBps(row.tx_bps)}</TableCell>
+                                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{formatBytes(row.rx_bytes_sum + row.tx_bytes_sum)}</TableCell>
+                                  </TableRow>
+                                );
+                              })
+                            )}
+                          </TableBody>
+                        </Table>
+                      </TableContainer>
+                    </CardContent>
+                  </Card>
+                </Grid>
+
+                <Grid size={{ xs: 12, sm: 6 }}>
+                  <Card variant="outlined" sx={{ height: '100%' }}>
+                    <CardContent>
+                      <Typography variant="h6" gutterBottom>
+                        Traffic by Wi-Fi SSID &amp; Wired Access ({range})
+                      </Typography>
+                      <TableContainer>
+                        <Table size="small">
+                          <TableHead>
+                            <TableRow>
+                              <TableCell sortDirection={wifiSort.field === 'label' ? wifiSort.dir : false}>
+                                <TableSortLabel
+                                  active={wifiSort.field === 'label'}
+                                  direction={wifiSort.field === 'label' ? wifiSort.dir : 'asc'}
+                                  onClick={() => setWifiSort((s) => toggleSort(s, 'label'))}
+                                >
+                                  Network
+                                </TableSortLabel>
+                              </TableCell>
+                              <TableCell align="right" sortDirection={wifiSort.field === 'rx' ? wifiSort.dir : false}>
+                                <TableSortLabel
+                                  active={wifiSort.field === 'rx'}
+                                  direction={wifiSort.field === 'rx' ? wifiSort.dir : 'desc'}
+                                  onClick={() => setWifiSort((s) => toggleSort(s, 'rx'))}
+                                >
+                                  RX Rate
+                                </TableSortLabel>
+                              </TableCell>
+                              <TableCell align="right" sortDirection={wifiSort.field === 'tx' ? wifiSort.dir : false}>
+                                <TableSortLabel
+                                  active={wifiSort.field === 'tx'}
+                                  direction={wifiSort.field === 'tx' ? wifiSort.dir : 'desc'}
+                                  onClick={() => setWifiSort((s) => toggleSort(s, 'tx'))}
+                                >
+                                  TX Rate
+                                </TableSortLabel>
+                              </TableCell>
+                              <TableCell align="right" sortDirection={wifiSort.field === 'total' ? wifiSort.dir : false}>
+                                <TableSortLabel
+                                  active={wifiSort.field === 'total'}
+                                  direction={wifiSort.field === 'total' ? wifiSort.dir : 'desc'}
+                                  onClick={() => setWifiSort((s) => toggleSort(s, 'total'))}
+                                >
+                                  Total ({range})
+                                </TableSortLabel>
+                              </TableCell>
+                            </TableRow>
+                          </TableHead>
+                          <TableBody>
+                            {networkRows.map((row) => (
+                              <TableRow key={row.key}>
+                                <TableCell sx={row.isWired ? { fontWeight: 600 } : undefined}>
+                                  {row.displayLabel}
+                                </TableCell>
+                                <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{formatBps(row.rx_bps)}</TableCell>
+                                <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{formatBps(row.tx_bps)}</TableCell>
+                                <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                                  {formatBytes(row.rx_bytes_sum + row.tx_bytes_sum)}
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </TableContainer>
+                    </CardContent>
+                  </Card>
+                </Grid>
+              </>
+            );
+          })()}
+        </Grid>
+      )}
+
       {changes.length > 0 && (
-        <Card>
+        <Card variant="outlined">
           <CardContent>
             <Typography variant="h6" gutterBottom>
               Recent Environment Drift &amp; Changes
             </Typography>
             <List dense disablePadding>
-              {changes.slice(0, 8).map((ch) => (
+              {changes.slice(0, 6).map((ch) => (
                 <ListItem key={ch.id} divider disableGutters>
                   <ListItemText
                     primary={ch.summary}

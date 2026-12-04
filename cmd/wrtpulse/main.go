@@ -16,6 +16,8 @@ import (
 	"github.com/jyeager/wrtpulse/internal/crypto"
 	"github.com/jyeager/wrtpulse/internal/devices"
 	"github.com/jyeager/wrtpulse/internal/discovery"
+	"github.com/jyeager/wrtpulse/internal/geoip"
+	"github.com/jyeager/wrtpulse/internal/metrics"
 	"github.com/jyeager/wrtpulse/internal/oui"
 	"github.com/jyeager/wrtpulse/internal/seed"
 	"github.com/jyeager/wrtpulse/internal/store"
@@ -90,10 +92,16 @@ func run(logger *slog.Logger) error {
 	ouiStatus := ouiDB.Status()
 	logger.Info("loaded offline MAC OUI database", "source", ouiStatus.Source, "entries", ouiStatus.EntryCount)
 
+	geoMgr := geoip.Open(cfg.DataDir)
+	geoStatus := geoMgr.Status()
+	logger.Info("initialized offline GeoIP manager", "city_loaded", geoStatus.CityLoaded, "asn_loaded", geoStatus.ASNLoaded)
+
 	policy := auth.NewPolicy(st, cfg.TrustedProxies, cfg.InternalCIDRs)
 	disc := discovery.NewService(st, logger)
 	devSvc := devices.NewService(st, ouiDB, logger)
 	devSvc.StartBackgroundSync(ctx)
+	metSvc := metrics.NewService(st, geoMgr, logger)
+	metSvc.StartBackgroundPolling(ctx)
 	if rawInterval := os.Getenv("WRTPULSE_DRIFT_REFRESH_INTERVAL"); rawInterval != "" {
 		if d, parseErr := time.ParseDuration(rawInterval); parseErr == nil && d > 0 {
 			logger.Info("periodic environment drift refresh enabled", "interval", d.String())
@@ -102,6 +110,7 @@ func run(logger *slog.Logger) error {
 	}
 	apiSrv := api.NewServer(st, policy, disc, webFS)
 	apiSrv.SetDevicesService(devSvc)
+	apiSrv.SetMetricsService(metSvc)
 
 	httpSrv := &http.Server{
 		Addr:              cfg.ListenAddr,
