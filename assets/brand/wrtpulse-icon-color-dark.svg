@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <linearGradient id="bg-dark" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+    <linearGradient id="pulse-dark" x1="10" y1="36" x2="54" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#60a5fa"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg-dark)" stroke="#334155" stroke-width="2"/>
+  <!-- Wireless signal arcs -->
+  <path d="M18 23.5C25.7 16.2 38.3 16.2 46 23.5" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="3" stroke-linecap="round"/>
+  <path d="M23.5 28.5C28.2 24 35.8 24 40.5 28.5" stroke="#38bdf8" stroke-opacity="0.8" stroke-width="3" stroke-linecap="round"/>
+  <!-- Telemetry pulse waveform -->
+  <path d="M10 39H20.5L25.5 28L31.5 47.5L37.5 32.5L41.5 39H54" stroke="url(#pulse-dark)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Network node dots -->
+  <circle cx="25.5" cy="28" r="2.6" fill="#38bdf8"/>
+  <circle cx="31.5" cy="47.5" r="2.6" fill="#34d399"/>
+  <circle cx="54" cy="39" r="2.4" fill="#93c5fd"/>
+</svg>

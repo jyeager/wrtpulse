@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <style>
+    .bg-rect { fill: url(#bg-light); stroke: none; }
+    .arc { stroke: #ffffff; }
+    .pulse { stroke: url(#pulse-light); }
+    .dot1 { fill: #ffffff; }
+    .dot2 { fill: #6ee7b7; }
+    .dot3 { fill: #ffffff; }
+    @media (prefers-color-scheme: dark) {
+      .bg-rect { fill: url(#bg-dark); stroke: #334155; stroke-width: 2; }
+      .arc { stroke: #38bdf8; }
+      .pulse { stroke: url(#pulse-dark); }
+      .dot1 { fill: #38bdf8; }
+      .dot2 { fill: #34d399; }
+      .dot3 { fill: #93c5fd; }
+    }
+  </style>
+  <defs>
+    <linearGradient id="bg-light" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1d4ed8"/>
+      <stop offset="55%" stop-color="#0284c7"/>
+      <stop offset="100%" stop-color="#0d9488"/>
+    </linearGradient>
+    <linearGradient id="bg-dark" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+    <linearGradient id="pulse-light" x1="10" y1="36" x2="54" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.9"/>
+      <stop offset="50%" stop-color="#a7f3d0"/>
+      <stop offset="100%" stop-color="#ffffff"/>
+    </linearGradient>
+    <linearGradient id="pulse-dark" x1="10" y1="36" x2="54" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#60a5fa"/>
+    </linearGradient>
+  </defs>
+  <rect class="bg-rect" x="2" y="2" width="60" height="60" rx="16"/>
+  <path class="arc" d="M18 23.5C25.7 16.2 38.3 16.2 46 23.5" stroke-opacity="0.45" stroke-width="3" stroke-linecap="round"/>
+  <path class="arc" d="M23.5 28.5C28.2 24 35.8 24 40.5 28.5" stroke-opacity="0.78" stroke-width="3" stroke-linecap="round"/>
+  <path class="pulse" d="M10 39H20.5L25.5 28L31.5 47.5L37.5 32.5L41.5 39H54" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle class="dot1" cx="25.5" cy="28" r="2.6"/>
+  <circle class="dot2" cx="31.5" cy="47.5" r="2.6"/>
+  <circle class="dot3" cx="54" cy="39" r="2.4"/>
+</svg>

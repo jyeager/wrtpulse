@@ -47,6 +47,7 @@ import FullscreenExitOutlinedIcon from '@mui/icons-material/FullscreenExitOutlin
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useThemeMode } from '../theme/theme';
+import { BrandLogo } from './BrandLogo';
 
 const DRAWER_WIDTH = 248;
 
@@ -219,11 +220,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const drawerContent = (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <Toolbar sx={{ px: 2.5 }}>
-        <RouterOutlinedIcon color="primary" sx={{ mr: 1.5 }} />
-        <Typography variant="h6" noWrap>
-          wrtpulse
-        </Typography>
+      <Toolbar sx={{ px: 2 }}>
+        <BrandLogo size={32} />
       </Toolbar>
       <Divider />
       <List sx={{ px: 1.5, py: 1.5, flexGrow: 1 }}>
