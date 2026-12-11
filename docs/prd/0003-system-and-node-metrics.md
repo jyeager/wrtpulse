@@ -1,9 +1,9 @@
 # PRD 0003: Overall System Metrics, Per-Node Telemetry & External Connections Map (Epic)
 
-- **Status:** Approved
+- **Status:** Implemented
 - **Author:** @jyeager
 - **Created:** 2026-12-01
-- **Updated:** 2026-12-01
+- **Updated:** 2026-12-11
 - **Depends On:**
   - [PRD 0001: Environment Discovery, Inventory & Network Topology](0001-environment-discovery-and-topology.md)
   - [PRD 0002: Connected Devices Inventory & Network Path to WAN](0002-connected-devices-and-network-path.md)
@@ -160,19 +160,26 @@ Collecting this cleanly across a multi-node OpenWRT network requires avoiding tr
 
 ## 8. Acceptance Criteria
 
-- [ ] Overall dashboard displays current WAN IP(s) & up/down status, WAN inbound/outbound traffic charts, external WAN latency/jitter/packet loss against `1.1.1.1` and `8.8.8.8` (user-configurable), total client counts (wired/wireless), and inbound/outbound traffic totals per VLAN, per Wi-Fi SSID, and for the wired network without trunk double-counting.
-- [ ] Per-OpenWRT node view displays inbound/outbound traffic for every interface, per VLAN, and per Wi-Fi SSID on that node, plus CPU load (`1m`/`5m`/`15m`), CPU/memory usage, and directly connected Wi-Fi and wired client counts.
-- [ ] Background polling defaults to 30s (configurable) and tiered SQLite retention (`raw 24h`, `5m 7d`, `1h 30d`) compacts and prunes automatically while hydrating historical charts immediately on container startup.
-- [ ] Counter wraps and router reboots do not produce negative throughput values or false multi-Gbps spikes.
-- [ ] Opening the External Connections drill-in starts on-demand gateway sampling and displays external public IPs/hosts with source internal devices, offline GeoIP/ASN location, and reverse DNS in both a synchronized **List** and **World Map**, stopping router polling immediately when closed.
-- [ ] Closing/dying external connections transition smoothly to **gray** across both the List and World Map for the configured fade window before disappearing, and return to full color if traffic resumes.
-- [ ] If no local GeoIP `.mmdb` file is installed yet, the External Connections List view still works completely and the Map prompts the user to either download the free DB-IP Lite `.mmdb` (opt-in) or upload their own `.mmdb` file via the Web UI, hot-reloading immediately without a container restart.
-- [ ] The World Map renders using a bundled minimal-detail offline vector map (no external tile servers or API keys required).
-- [ ] Unit tests cover `/proc/net/dev` & `/proc/stat` parsing, wrap/reboot-safe delta math, trunk-excluded wired/VLAN/SSID aggregation, tiered SQLite rollups/pruning, conntrack public-IP filtering, and `active` → `fading` → `expired` state transitions using anonymized fixtures.
+- [x] Overall dashboard displays current WAN IP(s) & up/down status, WAN inbound/outbound traffic charts, external WAN latency/jitter/packet loss against `1.1.1.1` and `8.8.8.8` (user-configurable), total client counts (wired/wireless), and inbound/outbound traffic totals per VLAN, per Wi-Fi SSID, and for the wired network without trunk double-counting.
+- [x] Per-OpenWRT node view displays inbound/outbound traffic for every interface, per VLAN, and per Wi-Fi SSID on that node, plus CPU load (`1m`/`5m`/`15m`), CPU/memory usage, and directly connected Wi-Fi and wired client counts.
+- [x] Background polling defaults to 10s (configurable 5–300s) and tiered SQLite retention (`raw 24h`, `5m 7d`, `1h 30d`) compacts and prunes automatically while hydrating historical charts immediately on container startup.
+- [x] Counter wraps and router reboots do not produce negative throughput values or false multi-Gbps spikes.
+- [x] Opening the External Connections drill-in starts on-demand gateway sampling and displays external public IPs/hosts with source internal devices, offline GeoIP/ASN location, and reverse DNS in both a synchronized **List** and **World Map**, stopping router polling immediately when closed.
+- [x] Closing/dying external connections transition smoothly to **gray** across both the List and World Map for the configured fade window before disappearing, and return to full color if traffic resumes.
+- [x] If no local GeoIP `.mmdb` file is installed yet, the External Connections List view still works completely and the Map prompts the user to either download the free DB-IP Lite `.mmdb` (opt-in) or upload their own `.mmdb` file via the Web UI, hot-reloading immediately without a container restart.
+- [x] The World Map renders using a bundled minimal-detail offline vector map (no external tile servers or API keys required).
+- [x] Unit tests cover `/proc/net/dev` & `/proc/stat` parsing, wrap/reboot-safe delta math, trunk-excluded wired/VLAN/SSID aggregation, tiered SQLite rollups/pruning, conntrack public-IP filtering, and `active` → `fading` → `expired` state transitions using anonymized fixtures.
 
 ## 9. Open Questions
 
 *All initial open questions resolved:*
 - **GeoIP format & onboarding:** Standard `.mmdb` in `/data/geoip/`, with guided UI prompt when missing to either download the free DB-IP Lite `.mmdb` (opt-in) or upload a `.mmdb` file directly.
 - **Fade-out timeout window:** Default `120 seconds` (2 minutes), configurable in Settings.
-- **World Map rendering:** Bundled lightweight, minimal-detail offline vector map (Natural Earth TopoJSON/SVG, zero external tile servers).
+- **World Map rendering:** Bundled lightweight, minimal-detail offline vector map (Natural Earth 110m SVG, 176 countries, zero external tile servers).
+
+## 10. Implementation Notes & Refinements
+
+- **Pure-Go Offline `.mmdb` Reader:** Implemented MaxMind DB v2 parsing natively in Go (`internal/geoip/mmdb.go`) with zero new external dependencies.
+- **Interactive Natural Earth World Map:** Bundled Natural Earth 110m country paths (`worldMapPaths.ts`), location-clustered markers with count badges, click-to-inspect detail panel directly below the map, zoom up to `5x`, and 1:1 `getScreenCTM()` grab-and-drag panning when zoomed in.
+- **Full-Width Interactive Charts (`TimeSeriesChart.tsx`):** Responsive `ResizeObserver`-backed SVG charts with time (X) and volume/metric (Y) axes, horizontal gridlines, and pixel-accurate `getScreenCTM()` hover/scrub crosshair + floating tooltips across WAN Throughput, WAN Latency, and Node CPU.
+- **Overview Dashboard Layout & Live Cadence:** Compact single-line inventory strip, two-line Download/Upload WAN status with latest updated timestamp, side-by-side sortable VLAN & Wi-Fi/Wired traffic tables, 10s default polling cadence (5–300s configurable), and SSE immediate header flush + 15s keepalive + 10s fallback poll.

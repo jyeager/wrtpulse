@@ -513,4 +513,176 @@ CREATE TABLE IF NOT EXISTS metrics_settings (
 );
 `,
 	},
+	{
+		version: 7,
+		name:    "syslog_fts5_and_unified_alerting",
+		sql: `
+CREATE TABLE IF NOT EXISTS syslog_settings (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	listener_enabled INTEGER NOT NULL DEFAULT 0,
+	listener_udp_enabled INTEGER NOT NULL DEFAULT 1,
+	listener_tcp_enabled INTEGER NOT NULL DEFAULT 1,
+	listener_port INTEGER NOT NULL DEFAULT 5514,
+	rate_limit_per_sec INTEGER NOT NULL DEFAULT 500,
+	retention_days INTEGER NOT NULL DEFAULT 14,
+	max_rows INTEGER NOT NULL DEFAULT 500000,
+	quiet_hours_enabled INTEGER NOT NULL DEFAULT 0,
+	quiet_hours_start TEXT NOT NULL DEFAULT '22:00',
+	quiet_hours_end TEXT NOT NULL DEFAULT '07:00',
+	quiet_allow_critical INTEGER NOT NULL DEFAULT 1,
+	updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS syslog_sources (
+	id TEXT PRIMARY KEY,
+	name TEXT NOT NULL,
+	host TEXT NOT NULL,
+	port INTEGER NOT NULL DEFAULT 22,
+	username TEXT NOT NULL,
+	auth_method TEXT NOT NULL DEFAULT 'password' CHECK (auth_method IN ('password', 'key')),
+	password_enc TEXT NOT NULL DEFAULT '',
+	ssh_key_enc TEXT NOT NULL DEFAULT '',
+	ssh_host_key_fingerprint TEXT NOT NULL DEFAULT '',
+	base_dir TEXT NOT NULL DEFAULT '/var/log/openwrt',
+	file_pattern TEXT NOT NULL DEFAULT '{hostname}.log',
+	poll_interval_sec INTEGER NOT NULL DEFAULT 10,
+	enabled INTEGER NOT NULL DEFAULT 1,
+	last_status TEXT NOT NULL DEFAULT 'pending',
+	last_error TEXT NOT NULL DEFAULT '',
+	last_sync_at TEXT,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS syslog_node_files (
+	source_id TEXT NOT NULL REFERENCES syslog_sources(id) ON DELETE CASCADE,
+	node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+	file_path TEXT NOT NULL DEFAULT '',
+	status TEXT NOT NULL DEFAULT 'needs_path' CHECK (status IN ('matched', 'needs_path', 'excluded')),
+	updated_at TEXT NOT NULL,
+	PRIMARY KEY (source_id, node_id)
+);
+
+CREATE TABLE IF NOT EXISTS syslog_checkpoints (
+	source_id TEXT NOT NULL REFERENCES syslog_sources(id) ON DELETE CASCADE,
+	node_id TEXT NOT NULL,
+	file_path TEXT NOT NULL,
+	inode INTEGER NOT NULL DEFAULT 0,
+	byte_offset INTEGER NOT NULL DEFAULT 0,
+	updated_at TEXT NOT NULL,
+	PRIMARY KEY (source_id, node_id, file_path)
+);
+
+CREATE TABLE IF NOT EXISTS syslog_host_aliases (
+	id TEXT PRIMARY KEY,
+	pattern TEXT NOT NULL UNIQUE,
+	node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+	created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS syslog_entries (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	received_at TEXT NOT NULL,
+	event_ts TEXT NOT NULL,
+	node_id TEXT REFERENCES nodes(id) ON DELETE SET NULL,
+	device_id TEXT REFERENCES devices(id) ON DELETE SET NULL,
+	source_ip TEXT NOT NULL DEFAULT '',
+	source_host TEXT NOT NULL DEFAULT '',
+	facility INTEGER NOT NULL DEFAULT 1,
+	severity INTEGER NOT NULL DEFAULT 6,
+	app_name TEXT NOT NULL DEFAULT '',
+	pid TEXT NOT NULL DEFAULT '',
+	event_type TEXT NOT NULL DEFAULT '',
+	message TEXT NOT NULL DEFAULT '',
+	raw_line TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_syslog_received ON syslog_entries(received_at DESC);
+CREATE INDEX IF NOT EXISTS idx_syslog_node_ts ON syslog_entries(node_id, received_at DESC);
+CREATE INDEX IF NOT EXISTS idx_syslog_sev_ts ON syslog_entries(severity, received_at DESC);
+CREATE INDEX IF NOT EXISTS idx_syslog_app_ts ON syslog_entries(app_name, received_at DESC);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS syslog_entries_fts USING fts5(
+	message,
+	app_name,
+	source_host,
+	content='syslog_entries',
+	content_rowid='id'
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_syslog_ai AFTER INSERT ON syslog_entries BEGIN
+	INSERT INTO syslog_entries_fts(rowid, message, app_name, source_host)
+	VALUES (new.id, new.message, new.app_name, new.source_host);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_syslog_ad AFTER DELETE ON syslog_entries BEGIN
+	INSERT INTO syslog_entries_fts(syslog_entries_fts, rowid, message, app_name, source_host)
+	VALUES ('delete', old.id, old.message, old.app_name, old.source_host);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_syslog_au AFTER UPDATE ON syslog_entries BEGIN
+	INSERT INTO syslog_entries_fts(syslog_entries_fts, rowid, message, app_name, source_host)
+	VALUES ('delete', old.id, old.message, old.app_name, old.source_host);
+	INSERT INTO syslog_entries_fts(rowid, message, app_name, source_host)
+	VALUES (new.id, new.message, new.app_name, new.source_host);
+END;
+
+CREATE TABLE IF NOT EXISTS alert_channels (
+	id TEXT PRIMARY KEY,
+	name TEXT NOT NULL,
+	provider TEXT NOT NULL CHECK (provider IN ('discord', 'pushover', 'ntfy', 'webhook')),
+	config_encrypted TEXT NOT NULL,
+	min_severity TEXT NOT NULL DEFAULT 'warning' CHECK (min_severity IN ('info', 'warning', 'critical')),
+	enabled INTEGER NOT NULL DEFAULT 1,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS alert_rules (
+	id TEXT PRIMARY KEY,
+	name TEXT NOT NULL,
+	description TEXT NOT NULL DEFAULT '',
+	category TEXT NOT NULL CHECK (category IN ('syslog', 'wan', 'node', 'dhcp', 'device')),
+	severity TEXT NOT NULL DEFAULT 'warning' CHECK (severity IN ('info', 'warning', 'critical')),
+	condition_json TEXT NOT NULL DEFAULT '{}',
+	channel_ids_json TEXT NOT NULL DEFAULT '[]',
+	cooldown_sec INTEGER NOT NULL DEFAULT 900,
+	notify_recovery INTEGER NOT NULL DEFAULT 0,
+	enabled INTEGER NOT NULL DEFAULT 0,
+	is_builtin INTEGER NOT NULL DEFAULT 0,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS alert_events (
+	id TEXT PRIMARY KEY,
+	rule_id TEXT REFERENCES alert_rules(id) ON DELETE SET NULL,
+	rule_name TEXT NOT NULL DEFAULT '',
+	scope_key TEXT NOT NULL DEFAULT '',
+	status TEXT NOT NULL DEFAULT 'firing' CHECK (status IN ('firing', 'acknowledged', 'resolved')),
+	severity TEXT NOT NULL DEFAULT 'warning',
+	title TEXT NOT NULL,
+	summary TEXT NOT NULL DEFAULT '',
+	context_json TEXT NOT NULL DEFAULT '{}',
+	fired_at TEXT NOT NULL,
+	last_triggered_at TEXT NOT NULL,
+	acknowledged_at TEXT,
+	resolved_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_alert_events_status ON alert_events(status, last_triggered_at DESC);
+CREATE INDEX IF NOT EXISTS idx_alert_events_rule_scope ON alert_events(rule_id, scope_key, status);
+
+CREATE TABLE IF NOT EXISTS alert_deliveries (
+	id TEXT PRIMARY KEY,
+	alert_event_id TEXT NOT NULL REFERENCES alert_events(id) ON DELETE CASCADE,
+	channel_id TEXT REFERENCES alert_channels(id) ON DELETE SET NULL,
+	channel_name TEXT NOT NULL DEFAULT '',
+	status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'failed')),
+	attempts INTEGER NOT NULL DEFAULT 0,
+	http_status INTEGER NOT NULL DEFAULT 0,
+	error_message TEXT NOT NULL DEFAULT '',
+	sent_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_alert_deliveries_event ON alert_deliveries(alert_event_id);
+`,
+	},
 }

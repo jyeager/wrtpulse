@@ -55,6 +55,7 @@ import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined
 import AutoFixHighOutlinedIcon from '@mui/icons-material/AutoFixHighOutlined';
 import DevicesOutlinedIcon from '@mui/icons-material/DevicesOutlined';
 import SpeedOutlinedIcon from '@mui/icons-material/SpeedOutlined';
+import ArticleOutlinedIcon from '@mui/icons-material/ArticleOutlined';
 import CloudDownloadOutlinedIcon from '@mui/icons-material/CloudDownloadOutlined';
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
 
@@ -81,6 +82,7 @@ import {
   ReverseProxyVerify,
 } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { SyslogSettingsTab } from '../components/SyslogSettingsTab';
 
 const DDNS_PROVIDERS = [
   { value: 'duckdns.org', label: 'DuckDNS (duckdns.org)' },
@@ -680,6 +682,7 @@ export function SettingsPage() {
           <Tab icon={<PublicOutlinedIcon />} iconPosition="start" label="OpenWRT Reverse Proxy & DDNS" />
           <Tab icon={<DevicesOutlinedIcon />} iconPosition="start" label="Devices & MAC OUI" />
           <Tab icon={<SpeedOutlinedIcon />} iconPosition="start" label="Metrics & GeoIP" />
+          <Tab icon={<ArticleOutlinedIcon />} iconPosition="start" label="Syslog & Retention" />
         </Tabs>
       </Box>
 
@@ -1981,6 +1984,7 @@ export function SettingsPage() {
               </Grid>
             </Stack>
           )}
+          {tab === 6 && <SyslogSettingsTab />}
         </>
       )}
 

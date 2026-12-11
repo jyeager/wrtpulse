@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Alert,
   Box,
@@ -36,20 +37,23 @@ import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import NetworkCheckIcon from '@mui/icons-material/NetworkCheck';
 import SpeedIcon from '@mui/icons-material/Speed';
+import ArticleOutlinedIcon from '@mui/icons-material/ArticleOutlined';
 import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
 
-import { api, NodeInput, OpenWRTNode } from '../api/client';
+import { api, NodeInput, NodeLogCounts, OpenWRTNode } from '../api/client';
 import { NodeDialog } from '../components/NodeDialog';
 import { NodeMetricsDrawer } from '../components/NodeMetricsDrawer';
 import { useAuth } from '../context/AuthContext';
 
 export function NodesPage() {
   const theme = useTheme();
+  const navigate = useNavigate();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const { auth } = useAuth();
   const canEdit = auth?.can_edit ?? false;
 
   const [nodes, setNodes] = useState<OpenWRTNode[]>([]);
+  const [logCounts, setLogCounts] = useState<Record<string, NodeLogCounts>>({});
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [scanningAll, setScanningAll] = useState(false);
@@ -67,8 +71,18 @@ export function NodesPage() {
   const loadNodes = useCallback(async () => {
     try {
       setError(null);
-      const data = await api.listNodes();
+      const [data, sum] = await Promise.all([
+        api.listNodes(),
+        api.getLogsSummary(24).catch(() => null),
+      ]);
       setNodes(data.nodes);
+      if (sum && Array.isArray(sum.by_node)) {
+        const map: Record<string, NodeLogCounts> = {};
+        for (const c of sum.by_node) {
+          if (c.node_id) map[c.node_id] = c;
+        }
+        setLogCounts(map);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load nodes');
     } finally {
@@ -394,7 +408,27 @@ export function NodesPage() {
                   </TableCell>
                   <TableCell>{node.role_override || node.facts?.inferred_role || 'Auto'}</TableCell>
                   <TableCell>
-                    <Chip size="small" label={node.status} color={statusColor(node.status)} />
+                    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap alignItems="center">
+                      <Chip size="small" label={node.status} color={statusColor(node.status)} />
+                      {(logCounts[node.id]?.error_count ?? 0) > 0 && (
+                        <Chip
+                          size="small"
+                          color="error"
+                          variant="outlined"
+                          label={`${logCounts[node.id].error_count} err`}
+                          onClick={() => navigate(`/logs?node_id=${encodeURIComponent(node.id)}&severity_max=3`)}
+                        />
+                      )}
+                      {(logCounts[node.id]?.warning_count ?? 0) > 0 && (
+                        <Chip
+                          size="small"
+                          color="warning"
+                          variant="outlined"
+                          label={`${logCounts[node.id].warning_count} warn`}
+                          onClick={() => navigate(`/logs?node_id=${encodeURIComponent(node.id)}&severity_max=4`)}
+                        />
+                      )}
+                    </Stack>
                     {node.last_error && (
                       <Typography variant="caption" color="error" display="block" mt={0.5}>
                         {node.last_error}
@@ -410,6 +444,14 @@ export function NodesPage() {
                         onClick={() => setMetricsNodeID(node.id)}
                       >
                         <SpeedIcon />
+                      </IconButton>
+                    </Tooltip>
+                    <Tooltip title="View syslog entries for this node">
+                      <IconButton
+                        aria-label={`Logs ${node.display_name}`}
+                        onClick={() => navigate(`/logs?node_id=${encodeURIComponent(node.id)}`)}
+                      >
+                        <ArticleOutlinedIcon />
                       </IconButton>
                     </Tooltip>
                     <Tooltip title="Test connection">

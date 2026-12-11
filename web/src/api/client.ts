@@ -1164,4 +1164,300 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(cfg),
     }),
+
+  // Phase 6: Syslog Ingestion, FTS5 Log Explorer & Unified Alerting (PRD 0004)
+  getSyslogListener: () => request<SyslogListenerStatus>('/api/v1/syslog/listener'),
+  updateSyslogListener: (body: {
+    enabled?: boolean;
+    udp_enabled?: boolean;
+    tcp_enabled?: boolean;
+    port?: number;
+    rate_limit_per_sec?: number;
+  }) =>
+    request<SyslogListenerStatus>('/api/v1/syslog/listener', {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  getSyslogSettings: () => request<SyslogSettings>('/api/v1/settings/syslog'),
+  updateSyslogSettings: (cfg: SyslogSettings) =>
+    request<SyslogSettings>('/api/v1/settings/syslog', {
+      method: 'PUT',
+      body: JSON.stringify(cfg),
+    }),
+
+  listSyslogSources: () => request<{ sources: SyslogSource[] }>('/api/v1/syslog/sources'),
+  createSyslogSource: (input: SyslogSourceInput) =>
+    request<SyslogSource>('/api/v1/syslog/sources', { method: 'POST', body: JSON.stringify(input) }),
+  updateSyslogSource: (id: string, input: SyslogSourceInput) =>
+    request<SyslogSource>(`/api/v1/syslog/sources/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    }),
+  deleteSyslogSource: (id: string) =>
+    request<void>(`/api/v1/syslog/sources/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  testSyslogSource: (id: string) =>
+    request<{ ok: boolean; error?: string; files: string[] }>(
+      `/api/v1/syslog/sources/${encodeURIComponent(id)}/test`,
+      { method: 'POST' },
+    ),
+  discoverSyslogSourceFiles: (id: string) =>
+    request<{ available_files: string[]; node_files: SyslogNodeFile[] }>(
+      `/api/v1/syslog/sources/${encodeURIComponent(id)}/discover-files`,
+      { method: 'POST' },
+    ),
+  setSyslogNodeFile: (sourceId: string, nodeId: string, file_path: string, status: 'matched' | 'needs_path' | 'excluded') =>
+    request<{ node_files: SyslogNodeFile[] }>(
+      `/api/v1/syslog/sources/${encodeURIComponent(sourceId)}/nodes/${encodeURIComponent(nodeId)}/file`,
+      { method: 'PUT', body: JSON.stringify({ file_path, status }) },
+    ),
+
+  listSyslogAliases: () => request<{ aliases: SyslogHostAlias[] }>('/api/v1/syslog/aliases'),
+  createSyslogAlias: (pattern: string, node_id: string) =>
+    request<SyslogHostAlias>('/api/v1/syslog/aliases', {
+      method: 'POST',
+      body: JSON.stringify({ pattern, node_id }),
+    }),
+  deleteSyslogAlias: (id: string) =>
+    request<void>(`/api/v1/syslog/aliases/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  queryLogs: (params: URLSearchParams) =>
+    request<{ entries: SyslogEntry[]; has_more?: boolean; next_before_id?: number }>(`/api/v1/logs?${params.toString()}`),
+  getLogsSummary: (hours = 24) =>
+    request<SyslogSummary>(`/api/v1/logs/summary?hours=${hours}`),
+
+  listAlertChannels: () => request<{ channels: AlertChannel[] }>('/api/v1/alerts/channels'),
+  createAlertChannel: (ch: Partial<AlertChannel>) =>
+    request<AlertChannel>('/api/v1/alerts/channels', { method: 'POST', body: JSON.stringify(ch) }),
+  updateAlertChannel: (id: string, ch: Partial<AlertChannel>) =>
+    request<AlertChannel>(`/api/v1/alerts/channels/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(ch),
+    }),
+  deleteAlertChannel: (id: string) =>
+    request<void>(`/api/v1/alerts/channels/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  testAlertChannel: (id: string) =>
+    request<{ ok: boolean; http_status?: number; error?: string }>(
+      `/api/v1/alerts/channels/${encodeURIComponent(id)}/test`,
+      { method: 'POST' },
+    ),
+
+  listAlertRules: () => request<{ rules: AlertRule[] }>('/api/v1/alerts/rules'),
+  createAlertRule: (rule: Partial<AlertRule>) =>
+    request<AlertRule>('/api/v1/alerts/rules', { method: 'POST', body: JSON.stringify(rule) }),
+  updateAlertRule: (id: string, rule: Partial<AlertRule>) =>
+    request<AlertRule>(`/api/v1/alerts/rules/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(rule),
+    }),
+  deleteAlertRule: (id: string) =>
+    request<void>(`/api/v1/alerts/rules/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  previewAlertRule: (condition: Record<string, unknown>) =>
+    request<RulePreviewResult>('/api/v1/alerts/rules/preview', {
+      method: 'POST',
+      body: JSON.stringify({ condition }),
+    }),
+
+  listAlertEvents: (params?: URLSearchParams) =>
+    request<{ events: AlertEvent[] }>(`/api/v1/alerts/events${params ? `?${params.toString()}` : ''}`),
+  ackAlertEvent: (id: string) =>
+    request<{ ok: boolean }>(`/api/v1/alerts/events/${encodeURIComponent(id)}/ack`, { method: 'POST' }),
+  resolveAlertEvent: (id: string) =>
+    request<{ ok: boolean }>(`/api/v1/alerts/events/${encodeURIComponent(id)}/resolve`, { method: 'POST' }),
 };
+
+// --- Phase 6 Types (PRD 0004) ---
+
+export interface SyslogSettings {
+  listener_enabled: boolean;
+  listener_udp_enabled: boolean;
+  listener_tcp_enabled: boolean;
+  listener_port: number;
+  rate_limit_per_sec: number;
+  retention_days: number;
+  max_rows: number;
+  quiet_hours_enabled: boolean;
+  quiet_hours_start: string;
+  quiet_hours_end: string;
+  quiet_allow_critical: boolean;
+  updated_at?: string;
+}
+
+export interface SyslogListenerStatus {
+  enabled: boolean;
+  running: boolean;
+  udp_enabled: boolean;
+  tcp_enabled: boolean;
+  port: number;
+  rate_limit_per_sec: number;
+  ingested_count: number;
+  dropped_count: number;
+  last_error?: string;
+  openwrt_uci_snippet: string;
+  docker_port_note: string;
+}
+
+export interface SyslogNodeFile {
+  source_id: string;
+  node_id: string;
+  node_name?: string;
+  file_path: string;
+  status: 'matched' | 'needs_path' | 'excluded';
+  updated_at?: string;
+}
+
+export interface SyslogSource {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  username: string;
+  auth_method: 'password' | 'key';
+  has_password: boolean;
+  has_ssh_key: boolean;
+  ssh_host_key_fingerprint?: string;
+  base_dir: string;
+  file_pattern: string;
+  poll_interval_sec: number;
+  enabled: boolean;
+  last_status: string;
+  last_error?: string;
+  last_sync_at?: string;
+  node_files?: SyslogNodeFile[];
+}
+
+export interface SyslogSourceInput {
+  name: string;
+  host: string;
+  port: number;
+  username: string;
+  auth_method: 'password' | 'key';
+  password?: string;
+  ssh_key?: string;
+  base_dir: string;
+  file_pattern: string;
+  poll_interval_sec: number;
+  enabled: boolean;
+}
+
+export interface SyslogHostAlias {
+  id: string;
+  pattern: string;
+  node_id: string;
+  node_name?: string;
+  created_at: string;
+}
+
+export interface SyslogEntry {
+  id: number;
+  received_at: string;
+  event_ts: string;
+  node_id?: string;
+  node_name?: string;
+  device_id?: string;
+  device_name?: string;
+  source_ip?: string;
+  source_host?: string;
+  facility: number;
+  severity: number;
+  app_name?: string;
+  pid?: string;
+  event_type?: string;
+  message: string;
+  raw_line?: string;
+}
+
+export interface NodeLogCounts {
+  node_id: string;
+  node_name: string;
+  error_count: number;
+  warning_count: number;
+  total_count: number;
+}
+
+export interface SyslogSummary {
+  window_hours: number;
+  total_count: number;
+  error_count: number;
+  warning_count: number;
+  by_node: NodeLogCounts[];
+  recent_issues: SyslogEntry[];
+}
+
+export interface AlertChannelConfig {
+  webhook_url?: string;
+  username?: string;
+  app_token?: string;
+  user_key?: string;
+  sound?: string;
+  device?: string;
+  server_url?: string;
+  topic?: string;
+  auth_token?: string;
+  click_url?: string;
+  url?: string;
+  method?: string;
+  headers?: Record<string, string>;
+  body_template?: string;
+}
+
+export interface AlertChannel {
+  id: string;
+  name: string;
+  provider: 'discord' | 'pushover' | 'ntfy' | 'webhook';
+  config: AlertChannelConfig;
+  min_severity: 'info' | 'warning' | 'critical';
+  enabled: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface AlertRule {
+  id: string;
+  name: string;
+  description?: string;
+  category: 'syslog' | 'wan' | 'node' | 'dhcp' | 'device';
+  severity: 'info' | 'warning' | 'critical';
+  condition: Record<string, unknown>;
+  channel_ids: string[];
+  cooldown_sec: number;
+  notify_recovery: boolean;
+  enabled: boolean;
+  is_builtin: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface RulePreviewResult {
+  window_hours: number;
+  match_count: number;
+  samples: SyslogEntry[];
+}
+
+export interface AlertDelivery {
+  id: string;
+  alert_event_id: string;
+  channel_id?: string;
+  channel_name: string;
+  status: 'pending' | 'sent' | 'failed';
+  attempts: number;
+  http_status?: number;
+  error_message?: string;
+  sent_at?: string;
+}
+
+export interface AlertEvent {
+  id: string;
+  rule_id?: string;
+  rule_name: string;
+  scope_key?: string;
+  status: 'firing' | 'acknowledged' | 'resolved';
+  severity: 'info' | 'warning' | 'critical';
+  title: string;
+  summary: string;
+  context?: Record<string, unknown>;
+  fired_at: string;
+  last_triggered_at: string;
+  acknowledged_at?: string;
+  resolved_at?: string;
+  deliveries?: AlertDelivery[];
+}

@@ -1,9 +1,9 @@
 # PRD 0001: Environment Discovery, Inventory & Network Topology (Epic)
 
-- **Status:** Approved
+- **Status:** Implemented
 - **Author:** @jyeager
 - **Created:** 2026-11-30
-- **Updated:** 2026-12-01
+- **Updated:** 2026-12-11
 
 ## 1. Problem Statement
 
@@ -176,20 +176,27 @@ To keep implementation incremental and reviewable, this epic can be delivered in
 
 ## 8. Acceptance Criteria
 
-- [ ] A user can add an OpenWRT node via the Web UI (choosing either SSH or `ubus` HTTP/HTTPS) and see discovered node hardware/OS info, VLANs, DHCP services/servers, and wireless networks automatically populated without manually entering them.
-- [ ] A user can optionally seed nodes via a mounted config file on startup without duplicating nodes or overwriting existing discovered data/manual overrides on subsequent restarts.
-- [ ] Both OpenWRT-hosted DHCP services (`dnsmasq`/`odhcpd`) and external/upstream DHCP servers observed on the network are detected, mapped to their VLAN/subnet, and surface conflicts or unexpected DHCP servers clearly.
-- [ ] Inter-node connections between registered OpenWRT nodes are automatically inferred when evidence exists (FDB, LLDP, `802.11s`/`batman-adv`/WDS wireless mesh & backhaul, or L3/ARP), marked with the **VLANs each connection supports** (tagged/untagged where known), confidence level, and source evidence—treating wireless mesh links as valid primary or alternate paths to the gateway.
-- [ ] A user can add, edit, chain/insert into topology links, and remove unmanaged/"dumb" infrastructure devices of any type (e.g., MoCA adapters, Powerline adapters, unmanaged switches, modems/ONTs, media converters, external servers) and place wired devices at their exact OpenWRT port or unmanaged-device location without `wrtpulse` attempting to poll them; the Topology graph defaults to a clean **Simplified View**, reveals unmanaged infrastructure + per-link VLAN badges + port/speed + alternate mesh paths in **Expanded View**, and shows wired devices in their physical locations only in the further **Zoomed-In / Wired Devices** layer.
-- [ ] A user can confirm, edit, add, or reject topology links (and mark DHCP servers as expected/unexpected) in the UI, and those manual decisions persist intact across rescans and container restarts.
-- [ ] Restarting the Docker container immediately loads and serves the full persisted environment metadata (nodes, VLANs, DHCP, Wi-Fi, topology) via both the internal store API (for future epics) and `/api/v1/environment` even when OpenWRT nodes are offline/unreachable.
-- [ ] Both on-demand rescan (per-node and full) and optional periodic drift refresh work and record detected environment changes.
-- [ ] Router credentials are encrypted at rest in `/data`, never returned by APIs, and never written to logs.
-- [ ] Unit tests cover OpenWRT output parsers (DSA VLANs, DHCP configs/observations, wireless configs, `ubus` JSON, SSH outputs) and multi-signal topology inference using anonymized fixtures.
+- [x] A user can add an OpenWRT node via the Web UI (choosing either SSH or `ubus` HTTP/HTTPS) and see discovered node hardware/OS info, VLANs, DHCP services/servers, and wireless networks automatically populated without manually entering them.
+- [x] A user can optionally seed nodes via a mounted config file on startup without duplicating nodes or overwriting existing discovered data/manual overrides on subsequent restarts.
+- [x] Both OpenWRT-hosted DHCP services (`dnsmasq`/`odhcpd`) and external/upstream DHCP servers observed on the network are detected, mapped to their VLAN/subnet, and surface conflicts or unexpected DHCP servers clearly.
+- [x] Inter-node connections between registered OpenWRT nodes are automatically inferred when evidence exists (FDB, LLDP, `802.11s`/`batman-adv`/WDS wireless mesh & backhaul, or L3/ARP), marked with the **VLANs each connection supports** (tagged/untagged where known), confidence level, and source evidence—treating wireless mesh links as valid primary or alternate paths to the gateway.
+- [x] A user can add, edit, chain/insert into topology links, and remove unmanaged/"dumb" infrastructure devices of any type (e.g., MoCA adapters, Powerline adapters, unmanaged switches, modems/ONTs, media converters, external servers) and place wired devices at their exact OpenWRT port or unmanaged-device location without `wrtpulse` attempting to poll them; the Topology graph defaults to a clean **Simplified View**, reveals unmanaged infrastructure + per-link VLAN badges + port/speed + alternate mesh paths in **Expanded View**, and shows wired devices in their physical locations only in the further **Zoomed-In / Wired Devices** layer.
+- [x] A user can confirm, edit, add, or reject topology links (and mark DHCP servers as expected/unexpected) in the UI, and those manual decisions persist intact across rescans and container restarts.
+- [x] Restarting the Docker container immediately loads and serves the full persisted environment metadata (nodes, VLANs, DHCP, Wi-Fi, topology) via both the internal store API (for future epics) and `/api/v1/environment` even when OpenWRT nodes are offline/unreachable.
+- [x] Both on-demand rescan (per-node and full) and optional periodic drift refresh work and record detected environment changes.
+- [x] Router credentials are encrypted at rest in `/data`, never returned by APIs, and never written to logs.
+- [x] Unit tests cover OpenWRT output parsers (DSA VLANs, DHCP configs/observations, wireless configs, `ubus` JSON, SSH outputs) and multi-signal topology inference using anonymized fixtures.
 
 ## 9. Open Questions
 
-1. **Target OpenWRT Version Floor:** Should we officially target OpenWRT 21.02+ (DSA bridges) as primary with best-effort legacy `swconfig` support, or do any of your nodes run older `swconfig`-based releases that need first-class support?
-2. **Active DHCP Probing & Docker Networking:** Active L2 `DHCPDISCOVER` probing from the container requires host/macvlan visibility into target VLANs (or executing a probe from an OpenWRT node via SSH if permitted). Should v1 rely primarily on OpenWRT-reported DHCP config/upstream lease metadata/relays + opt-in probing, or require host-networked L2 probing?
-3. **Topology Visualization Library:** Any preference for the interactive topology graph in React (e.g., React Flow / Cytoscape.js / custom SVG) when we reach the UI milestone?
-4. **Drift Refresh Default:** Should periodic background drift refresh default to **off** (manual rescan only until enabled) or a light default interval like **every 6 hours**?
+*All initial open questions resolved during implementation:*
+- **OpenWRT Version Support:** Targets OpenWRT 21.02+ DSA bridges as primary with BusyBox `brctl showmacs` + sysfs `port_no` FDB fallback for stock OpenWRT images without `ip-bridge`.
+- **Topology Visualization:** Custom zero-dependency interactive SVG graph with 3 progressive zoom layers (Simplified, Expanded, Zoomed-In / Wired Devices).
+- **Drift Refresh Default:** Off by default (on-demand rescan), with optional periodic refresh via `WRTPULSE_DRIFT_REFRESH_INTERVAL`.
+
+## 10. Implementation Notes & Refinements
+
+- **Stock OpenWRT FDB Fallback:** Added BusyBox `brctl showmacs` + `/sys/class/net/<bridge>/brif/*/port_no` mapping when `bridge fdb show` (`ip-bridge`) is not installed.
+- **Grouped Inventory Views:** Clustered VLANs by VLAN ID, Wi-Fi networks by SSID, radios by hardware device, and DHCP servers correlated by IP and grouped by serving node.
+- **Consistent Cross-Screen VLAN Colors:** Shared deterministic VLAN color palette (`vlanColors.ts`) used consistently across Topology, VLANs, Devices, and Overview traffic breakdowns.
+- **Intermediate Unmanaged Device Highlighting:** Device-to-WAN topology overlays highlight intermediate unmanaged/"dumb" infrastructure devices and alternate mesh paths along the route.

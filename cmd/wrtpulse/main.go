@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jyeager/wrtpulse/internal/alert"
 	"github.com/jyeager/wrtpulse/internal/api"
 	"github.com/jyeager/wrtpulse/internal/auth"
 	"github.com/jyeager/wrtpulse/internal/config"
@@ -21,6 +22,7 @@ import (
 	"github.com/jyeager/wrtpulse/internal/oui"
 	"github.com/jyeager/wrtpulse/internal/seed"
 	"github.com/jyeager/wrtpulse/internal/store"
+	"github.com/jyeager/wrtpulse/internal/syslog"
 	"github.com/jyeager/wrtpulse/web"
 )
 
@@ -102,6 +104,11 @@ func run(logger *slog.Logger) error {
 	devSvc.StartBackgroundSync(ctx)
 	metSvc := metrics.NewService(st, geoMgr, logger)
 	metSvc.StartBackgroundPolling(ctx)
+	sysSvc := syslog.NewService(st, devSvc, logger)
+	alrtEng := alert.NewEngine(st, metSvc, logger)
+	sysSvc.SetAlertCallback(alrtEng.EvaluateSyslogBatch)
+	alrtEng.Start(ctx)
+	sysSvc.Start(ctx)
 	if rawInterval := os.Getenv("WRTPULSE_DRIFT_REFRESH_INTERVAL"); rawInterval != "" {
 		if d, parseErr := time.ParseDuration(rawInterval); parseErr == nil && d > 0 {
 			logger.Info("periodic environment drift refresh enabled", "interval", d.String())
@@ -111,6 +118,7 @@ func run(logger *slog.Logger) error {
 	apiSrv := api.NewServer(st, policy, disc, webFS)
 	apiSrv.SetDevicesService(devSvc)
 	apiSrv.SetMetricsService(metSvc)
+	apiSrv.SetSyslogAndAlertServices(sysSvc, alrtEng)
 
 	httpSrv := &http.Server{
 		Addr:              cfg.ListenAddr,

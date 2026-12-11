@@ -9,11 +9,17 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/ssh"
 
 	"github.com/jyeager/wrtpulse/internal/store"
+)
+
+var (
+	sshPoolMu sync.Mutex
+	sshPool   = map[string]*ssh.Client{}
 )
 
 // HostKeyMismatchError signals that an SSH node's host key fingerprint changed
@@ -79,6 +85,9 @@ func (a *SSHAdapter) dial(ctx context.Context, node store.Node, creds store.Node
 	}
 
 	user := creds.Username
+	if user == "" {
+		user = node.Username
+	}
 	if user == "" {
 		user = "root"
 	}
@@ -322,15 +331,57 @@ func (a *SSHAdapter) EnableConntrackAcct(ctx context.Context, node store.Node, c
 	return nil
 }
 
-// RunCommand executes a single command or POSIX shell script over SSH using the
-// node's pinned TOFU host-key fingerprint and credentials.
+// RunCommand executes a single command or POSIX shell script over SSH using a
+// persistent per-host pooled connection (reconnecting automatically on drop) so
+// frequent telemetry polls do not spam OpenWRT Dropbear auth/exit syslog lines.
 func (a *SSHAdapter) RunCommand(ctx context.Context, node store.Node, creds store.NodeCredentials, command string) (string, error) {
-	client, _, err := a.dial(ctx, node, creds)
+	user := creds.Username
+	if user == "" {
+		user = node.Username
+	}
+	if user == "" {
+		user = "root"
+	}
+	port := node.Port
+	if port <= 0 {
+		port = 22
+	}
+	poolKey := fmt.Sprintf("%s|%s:%d|%s", node.ID, node.Host, port, user)
+
+	sshPoolMu.Lock()
+	client := sshPool[poolKey]
+	sshPoolMu.Unlock()
+
+	if client != nil {
+		out, err := a.runCmd(ctx, client, command)
+		if err == nil {
+			return out, nil
+		}
+		var exitErr *ssh.ExitError
+		if errors.As(err, &exitErr) {
+			return out, err
+		}
+		// Transport error / EOF: evict stale client and reconnect once.
+		sshPoolMu.Lock()
+		if sshPool[poolKey] == client {
+			delete(sshPool, poolKey)
+		}
+		sshPoolMu.Unlock()
+		_ = client.Close()
+	}
+
+	fresh, _, err := a.dial(ctx, node, creds)
 	if err != nil {
 		return "", err
 	}
-	defer func() { _ = client.Close() }()
-	return a.runCmd(ctx, client, command)
+	sshPoolMu.Lock()
+	if prev := sshPool[poolKey]; prev != nil && prev != fresh {
+		_ = prev.Close()
+	}
+	sshPool[poolKey] = fresh
+	sshPoolMu.Unlock()
+
+	return a.runCmd(ctx, fresh, command)
 }
 
 func shellSafeIfname(s string) string {

@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   AppBar,
+  Badge,
   BottomNavigation,
   BottomNavigationAction,
   Box,
@@ -75,9 +76,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isDesktop = useMediaQuery(theme.breakpoints.up('lg'));
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const [drawerOpen, setDrawerOpen] = useState(false);
-
+  const [firingAlerts, setFiringAlerts] = useState(0);
   const location = useLocation();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    let active = true;
+    const pollAlerts = () => {
+      void api
+        .listAlertEvents(new URLSearchParams({ status: 'firing', limit: '50' }))
+        .then((res) => {
+          if (active && Array.isArray(res?.events)) {
+            setFiringAlerts(res.events.length);
+          }
+        })
+        .catch(() => {});
+    };
+    pollAlerts();
+    const timer = window.setInterval(pollAlerts, 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [location.pathname]);
+
   const { auth, kioskMode, refreshAuth } = useAuth();
   const { mode, cycleMode } = useThemeMode();
 
@@ -219,7 +241,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               }}
             >
               <ListItemIcon sx={{ minWidth: 40, color: active ? 'primary.main' : 'text.secondary' }}>
-                {item.icon}
+                {item.path === '/alerts' && firingAlerts > 0 ? (
+                  <Badge badgeContent={firingAlerts} color="error" max={99}>
+                    {item.icon}
+                  </Badge>
+                ) : (
+                  item.icon
+                )}
               </ListItemIcon>
               <ListItemText
                 primary={item.label}
@@ -301,6 +329,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </IconButton>
                 </Tooltip>
               )
+            )}
+            {firingAlerts > 0 && (
+              <Tooltip title={`${firingAlerts} active firing alert${firingAlerts === 1 ? '' : 's'} — click to view`}>
+                <IconButton aria-label="Active firing alerts" color="error" onClick={() => navigate('/alerts')}>
+                  <Badge badgeContent={firingAlerts} color="error" max={99}>
+                    <NotificationsOutlinedIcon />
+                  </Badge>
+                </IconButton>
+              </Tooltip>
             )}
             <Tooltip title="Kiosk Mode (hide navigation)">
               <IconButton aria-label="Enter kiosk mode" onClick={toggleKiosk}>

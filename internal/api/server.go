@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jyeager/wrtpulse/internal/alert"
 	"github.com/jyeager/wrtpulse/internal/auth"
 	"github.com/jyeager/wrtpulse/internal/devices"
 	"github.com/jyeager/wrtpulse/internal/discovery"
@@ -16,6 +17,7 @@ import (
 	"github.com/jyeager/wrtpulse/internal/oui"
 	"github.com/jyeager/wrtpulse/internal/reverseproxy"
 	"github.com/jyeager/wrtpulse/internal/store"
+	"github.com/jyeager/wrtpulse/internal/syslog"
 )
 
 // Server wires HTTP routes, PRD 0005 zone/auth middleware, discovery, devices, metrics, reverse proxy, and embedded SPA serving.
@@ -25,6 +27,8 @@ type Server struct {
 	discovery    *discovery.Service
 	devices      *devices.Service
 	metrics      *metrics.Service
+	syslog       *syslog.Service
+	alerts       *alert.Engine
 	oauth        *auth.OAuthManager
 	loginLimiter *auth.RateLimiter
 	reverseProxy *reverseproxy.Service
@@ -36,12 +40,19 @@ type Server struct {
 func NewServer(s *store.Store, policy *auth.Policy, disc *discovery.Service, webFS fs.FS) *Server {
 	ouiDB, _ := oui.Open("")
 	geoMgr := geoip.Open("")
+	devSvc := devices.NewService(s, ouiDB, nil)
+	metSvc := metrics.NewService(s, geoMgr, nil)
+	sysSvc := syslog.NewService(s, devSvc, nil)
+	alrtEng := alert.NewEngine(s, metSvc, nil)
+	sysSvc.SetAlertCallback(alrtEng.EvaluateSyslogBatch)
 	srv := &Server{
 		store:        s,
 		policy:       policy,
 		discovery:    disc,
-		devices:      devices.NewService(s, ouiDB, nil),
-		metrics:      metrics.NewService(s, geoMgr, nil),
+		devices:      devSvc,
+		metrics:      metSvc,
+		syslog:       sysSvc,
+		alerts:       alrtEng,
 		oauth:        auth.NewOAuthManager(),
 		loginLimiter: auth.NewRateLimiter(15, 5*time.Minute),
 		reverseProxy: reverseproxy.NewService(s),
@@ -63,6 +74,16 @@ func (s *Server) SetDevicesService(svc *devices.Service) {
 func (s *Server) SetMetricsService(svc *metrics.Service) {
 	if svc != nil {
 		s.metrics = svc
+	}
+}
+
+// SetSyslogAndAlertServices attaches the runtime Syslog ingestion service and Unified Alerting engine.
+func (s *Server) SetSyslogAndAlertServices(sysSvc *syslog.Service, alrtEng *alert.Engine) {
+	if sysSvc != nil {
+		s.syslog = sysSvc
+	}
+	if alrtEng != nil {
+		s.alerts = alrtEng
 	}
 }
 
@@ -133,6 +154,44 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("POST /api/v1/geoip/download-free", s.policy.RequireAdmin(http.HandlerFunc(s.handleGeoIPDownloadFree)))
 	s.mux.Handle("POST /api/v1/geoip/upload", s.policy.RequireAdmin(http.HandlerFunc(s.handleGeoIPUpload)))
 	s.mux.Handle("PUT /api/v1/settings/metrics", s.policy.RequireAdmin(http.HandlerFunc(s.handleUpdateMetricsSettings)))
+
+	// Syslog Ingestion, FTS5 Log Explorer & Unified Alerting (PRD 0004).
+	s.mux.Handle("GET /api/v1/syslog/listener", s.policy.RequireRead(http.HandlerFunc(s.handleGetSyslogListener)))
+	s.mux.Handle("PUT /api/v1/syslog/listener", s.policy.RequireAdmin(http.HandlerFunc(s.handleUpdateSyslogListener)))
+	s.mux.Handle("GET /api/v1/settings/syslog", s.policy.RequireRead(http.HandlerFunc(s.handleGetSyslogSettings)))
+	s.mux.Handle("PUT /api/v1/settings/syslog", s.policy.RequireAdmin(http.HandlerFunc(s.handleUpdateSyslogSettings)))
+
+	s.mux.Handle("GET /api/v1/syslog/sources", s.policy.RequireRead(http.HandlerFunc(s.handleListSyslogSources)))
+	s.mux.Handle("POST /api/v1/syslog/sources", s.policy.RequireAdmin(http.HandlerFunc(s.handleCreateSyslogSource)))
+	s.mux.Handle("PUT /api/v1/syslog/sources/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handleUpdateSyslogSource)))
+	s.mux.Handle("DELETE /api/v1/syslog/sources/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handleDeleteSyslogSource)))
+	s.mux.Handle("POST /api/v1/syslog/sources/{id}/test", s.policy.RequireAdmin(http.HandlerFunc(s.handleTestSyslogSource)))
+	s.mux.Handle("POST /api/v1/syslog/sources/{id}/discover-files", s.policy.RequireAdmin(http.HandlerFunc(s.handleDiscoverSyslogSourceFiles)))
+	s.mux.Handle("PUT /api/v1/syslog/sources/{id}/nodes/{node_id}/file", s.policy.RequireAdmin(http.HandlerFunc(s.handleSetSyslogNodeFile)))
+
+	s.mux.Handle("GET /api/v1/syslog/aliases", s.policy.RequireRead(http.HandlerFunc(s.handleListSyslogAliases)))
+	s.mux.Handle("POST /api/v1/syslog/aliases", s.policy.RequireAdmin(http.HandlerFunc(s.handleCreateSyslogAlias)))
+	s.mux.Handle("DELETE /api/v1/syslog/aliases/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handleDeleteSyslogAlias)))
+
+	s.mux.Handle("GET /api/v1/logs", s.policy.RequireRead(http.HandlerFunc(s.handleQueryLogs)))
+	s.mux.Handle("GET /api/v1/logs/summary", s.policy.RequireRead(http.HandlerFunc(s.handleLogsSummary)))
+	s.mux.Handle("GET /api/v1/logs/stream", s.policy.RequireRead(http.HandlerFunc(s.handleLogsStream)))
+
+	s.mux.Handle("GET /api/v1/alerts/channels", s.policy.RequireRead(http.HandlerFunc(s.handleListAlertChannels)))
+	s.mux.Handle("POST /api/v1/alerts/channels", s.policy.RequireAdmin(http.HandlerFunc(s.handleCreateAlertChannel)))
+	s.mux.Handle("PUT /api/v1/alerts/channels/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handleUpdateAlertChannel)))
+	s.mux.Handle("DELETE /api/v1/alerts/channels/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handleDeleteAlertChannel)))
+	s.mux.Handle("POST /api/v1/alerts/channels/{id}/test", s.policy.RequireAdmin(http.HandlerFunc(s.handleTestAlertChannel)))
+
+	s.mux.Handle("GET /api/v1/alerts/rules", s.policy.RequireRead(http.HandlerFunc(s.handleListAlertRules)))
+	s.mux.Handle("POST /api/v1/alerts/rules", s.policy.RequireAdmin(http.HandlerFunc(s.handleCreateAlertRule)))
+	s.mux.Handle("PUT /api/v1/alerts/rules/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handleUpdateAlertRule)))
+	s.mux.Handle("DELETE /api/v1/alerts/rules/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handleDeleteAlertRule)))
+	s.mux.Handle("POST /api/v1/alerts/rules/preview", s.policy.RequireRead(http.HandlerFunc(s.handlePreviewAlertRule)))
+
+	s.mux.Handle("GET /api/v1/alerts/events", s.policy.RequireRead(http.HandlerFunc(s.handleListAlertEvents)))
+	s.mux.Handle("POST /api/v1/alerts/events/{id}/ack", s.policy.RequireAdmin(http.HandlerFunc(s.handleAckAlertEvent)))
+	s.mux.Handle("POST /api/v1/alerts/events/{id}/resolve", s.policy.RequireAdmin(http.HandlerFunc(s.handleResolveAlertEvent)))
 
 	// Environment & Inventory Read endpoints (PRD 0001 + PRD 0005 RequireRead).
 	s.mux.Handle("GET /api/v1/environment", s.policy.RequireRead(http.HandlerFunc(s.handleGetEnvironment)))

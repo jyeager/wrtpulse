@@ -1,9 +1,9 @@
 # PRD 0002: Connected Devices Inventory & Network Path to WAN (Epic)
 
-- **Status:** Approved
+- **Status:** Implemented
 - **Author:** @jyeager
 - **Created:** 2026-11-30
-- **Updated:** 2026-12-01
+- **Updated:** 2026-12-11
 - **Depends On:** [PRD 0001: Environment Discovery, Inventory & Network Topology](0001-environment-discovery-and-topology.md)
 
 ## 1. Problem Statement
@@ -213,20 +213,27 @@ Today, getting a complete picture across a multi-node OpenWRT network requires h
 
 ## 8. Acceptance Criteria
 
-- [ ] Connected wired and wireless devices across all registered OpenWRT nodes are automatically discovered with hostname(s), MAC address(es), offline manufacturer/vendor name (supporting 24/28/36-bit OUI/MA-M/MA-S blocks), randomized-MAC badge, connection type (`wired`/`wireless`), VLAN, IP address(es), and Wi-Fi SSID + signal/band/rates (when wireless).
-- [ ] The offline MAC manufacturer database works out of the box via the bundled baseline DB and supports hot-reloading an updated database in `/data/oui/` (via opt-in download or UI upload) without restarting the container, automatically backfilling previously unknown vendors.
-- [ ] Multiple MAC addresses and IPv4/IPv6 addresses can be tied to a single logical device (via UI merge/split and safe merge suggestions), rolling up online status, earliest `first_seen_at`, and latest `last_seen_at` cleanly.
-- [ ] DHCP vs. static addressing is accurately identified, with `lease_start_at` and `lease_end_at` shown for OpenWRT DHCP leases and clear indicators for static IPs and external DHCP servers.
-- [ ] `first_seen_at` persists permanently across disconnects, merges, archiving, and restarts, and `last_seen_at` reflects actual device communication rather than stale lease entries.
-- [ ] Background reconciliation runs on a gentle default 5-minute interval (configurable) + manual refresh, updates promptly on activity events, transitions silent devices to `offline` on sync, and automatically moves offline devices past the configured age threshold into the **Archived** group.
-- [ ] Archived devices are hidden by default, viewable when the **Show Archived** toggle is enabled, and automatically reactivate to `online` if seen on the network again.
-- [ ] Users can search and combine multiple filter criteria simultaneously (text, status/archived, wired/wireless, VLAN, SSID/band, OpenWRT node, DHCP/static mode, category, randomized MAC, time window).
-- [ ] Selecting a device opens an on-demand **real-time RX/TX traffic graph** that streams live throughput while viewed and stops polling the router as soon as the device is deselected or the view closes (offering a user-confirmed one-click SSH enablement + manual CLI fallback when `nf_conntrack_acct` is disabled, and flagging OpenWRT flow offloading if active).
-- [ ] Requesting a device's path computes its hop-by-hop route through OpenWRT nodes to the WAN and overlays/highlights it on the main Topology graph **only when requested** (with a one-click clear control).
-- [ ] Restarting the Docker container immediately serves the persisted device inventory (including multi-MAC bindings, custom metadata, and archived devices) from `/data/wrtpulse.db`.
-- [ ] Unit tests cover OpenWRT station/lease/FDB/ARP/traffic-counter parsers, multi-MAC merge/split, age-based archiving, multi-criteria filtering, and multi-hop WAN path resolution using anonymized fixtures.
+- [x] Connected wired and wireless devices across all registered OpenWRT nodes are automatically discovered with hostname(s), MAC address(es), offline manufacturer/vendor name (supporting 24/28/36-bit OUI/MA-M/MA-S blocks), randomized-MAC badge, connection type (`wired`/`wireless`), VLAN, IP address(es), and Wi-Fi SSID + signal/band/rates (when wireless).
+- [x] The offline MAC manufacturer database works out of the box via the bundled baseline DB and supports hot-reloading an updated database in `/data/oui/` (via opt-in download or UI upload) without restarting the container, automatically backfilling previously unknown vendors.
+- [x] Multiple MAC addresses and IPv4/IPv6 addresses can be tied to a single logical device (via UI merge/split and safe merge suggestions), rolling up online status, earliest `first_seen_at`, and latest `last_seen_at` cleanly.
+- [x] DHCP vs. static addressing is accurately identified, with `lease_start_at` and `lease_end_at` shown for OpenWRT DHCP leases and clear indicators for static IPs and external DHCP servers.
+- [x] `first_seen_at` persists permanently across disconnects, merges, archiving, and restarts, and `last_seen_at` reflects actual device communication rather than stale lease entries.
+- [x] Background reconciliation runs on a gentle default 5-minute interval (configurable) + manual refresh, updates promptly on activity events, transitions silent devices to `offline` on sync, and automatically moves offline devices past the configured age threshold into the **Archived** group.
+- [x] Archived devices are hidden by default, viewable when the **Show Archived** toggle is enabled, and automatically reactivate to `online` if seen on the network again.
+- [x] Users can search and combine multiple filter criteria simultaneously (text, status/archived, wired/wireless, VLAN, SSID/band, OpenWRT node, DHCP/static mode, category, randomized MAC, time window).
+- [x] Selecting a device opens an on-demand **real-time RX/TX traffic graph** that streams live throughput while viewed and stops polling the router as soon as the device is deselected or the view closes (offering a user-confirmed one-click SSH enablement + manual CLI fallback when `nf_conntrack_acct` is disabled, and flagging OpenWRT flow offloading if active).
+- [x] Requesting a device's path computes its hop-by-hop route through OpenWRT nodes to the WAN and overlays/highlights it on the main Topology graph **only when requested** (with a one-click clear control).
+- [x] Restarting the Docker container immediately serves the persisted device inventory (including multi-MAC bindings, custom metadata, and archived devices) from `/data/wrtpulse.db`.
+- [x] Unit tests cover OpenWRT station/lease/FDB/ARP/traffic-counter parsers, multi-MAC merge/split, age-based archiving, multi-criteria filtering, and multi-hop WAN path resolution using anonymized fixtures.
 
 ## 9. Open Questions
 
-1. **Default Archive Age Thresholds:** Does a default of **30 days offline** to auto-archive (with an optional separate **7 days** default for randomized-MAC devices, both configurable in settings) feel right?
-2. **DHCP Lease Start Accuracy Before Syslog Epic:** When `dnsmasq` only writes lease *expiry* (`lease_end_at`) to `/tmp/dhcp.leases`, deriving `lease_start_at = lease_end_at - pool_leasetime` (and upgrading to exact `DHCPACK` timestamps once the Syslog epic is active) works automatically with zero router changes—does that approach work for you?
+*All initial open questions resolved:*
+- **Default Archive Age Thresholds:** Implemented with 30-day offline default (7-day default for randomized-MAC devices), both configurable in Settings.
+- **DHCP Lease Start Accuracy:** Derives `lease_start_at` from `lease_end_at - pool_leasetime` and upgrades to exact `DHCPACK` timestamps via PRD 0004's `DeviceActivityIngestor` hook.
+
+## 10. Implementation Notes & Refinements
+
+- **IPv6 DHCPv6 & SLAAC Attribution:** Added `/tmp/hosts/odhcpd` DHCPv6 lease parsing (handling uncolonized 12-hex DUID MAC tails) and classified stateless IPv6 addresses as `SLAAC / Auto` instead of mislabeling them as external DHCP.
+- **Transitive Trunk-Port & Edge-Node Wired Attribution:** Detects trunk ports across intermediate unmanaged/"dumb" infrastructure devices so wired clients connected to downstream OpenWRT nodes are attributed to their true edge node instead of the gateway.
+- **Devices Grid UX:** Added sortable column headers, consistent cross-screen VLAN colors, and explicit loading-stage status text while syncing/loading devices.

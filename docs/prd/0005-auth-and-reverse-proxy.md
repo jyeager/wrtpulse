@@ -1,9 +1,9 @@
 # PRD 0005: Authentication, External Access & OpenWRT Reverse Proxy Deployment (Epic)
 
-- **Status:** Approved
+- **Status:** Implemented
 - **Author:** @jyeager
 - **Created:** 2026-12-01
-- **Updated:** 2026-12-01
+- **Updated:** 2026-12-11
 - **Depends On:**
   - [PRD 0001: Environment Discovery, Inventory & Network Topology](0001-environment-discovery-and-topology.md)
   - [PRD 0004: Syslog Ingestion, Log Explorer & Unified Multi-Channel Alerting](0004-syslog-ingestion-and-alerting.md) *(for optional TLS cert expiry & failed-login alerts)*
@@ -163,15 +163,15 @@ Homelab and OpenWRT administrators need two very different access experiences at
 
 ## 8. Acceptance Criteria
 
-- [ ] Requests from outside trusted internal VLANs (including through the WAN reverse proxy) are denied access to all dashboard routes, APIs, and WebSockets until authenticated via a configured OIDC or GitHub OAuth account matching the explicit allowlist (with new allowlist entries defaulting to `viewer` and promotable to `admin`).
-- [ ] Spoofing `X-Forwarded-For` from an untrusted source cannot bypass external OAuth enforcement.
-- [ ] Requests from trusted internal VLANs (excluding any VLAN explicitly marked untrusted, e.g., Guest/IoT) load the full dashboard in always-on read-only mode (and optional Kiosk mode) without login, while every edit/write/sensitive endpoint requires authenticated Admin login.
-- [ ] An optional local break-glass Admin password works **only** from trusted internal VLANs (rejected externally with `403`) so edits remain possible if the WAN/OAuth provider is offline.
-- [ ] The OpenWRT reverse proxy workflow pre-flight checks the primary WAN node (including existing `ddns-scripts` status), defaults to port `8443` while rejecting `80`/`443`, deploys `nginx-ssl` + WebSocket proxying + a single-port WAN firewall rule + optional provider DDNS setup only after explicit Admin confirmation (with a manual export fallback), and leaves LuCI completely untouched and accessible internally on ports `80`/`443`.
-- [ ] WebSocket/SSE live streams (metrics, live logs, device live traffic, external connections map) function reliably through the OpenWRT Nginx reverse proxy over HTTPS.
-- [ ] Removing the reverse proxy cleanly deletes the `wrtpulse` Nginx config and WAN firewall rule (and optionally any `wrtpulse`-managed DDNS entry) without disrupting LuCI.
-- [ ] TLS certificate expiration and DNS-to-WAN-IP alignment are monitored and surfaced in Settings (with alert hooks into PRD 0004).
-- [ ] Unit tests cover anti-spoofing `X-Forwarded-For` parsing, internal vs. external VLAN zone classification, OAuth allowlist (`viewer` default + `admin` promotion), internal-only break-glass rejection externally, Nginx/UCI firewall/DDNS config template generation, and port `80`/`443` safety validation.
+- [x] Requests from outside trusted internal VLANs (including through the WAN reverse proxy) are denied access to all dashboard routes, APIs, and WebSockets until authenticated via a configured OIDC or GitHub OAuth account matching the explicit allowlist (with new allowlist entries defaulting to `viewer` and promotable to `admin`).
+- [x] Spoofing `X-Forwarded-For` from an untrusted source cannot bypass external OAuth enforcement.
+- [x] Requests from trusted internal VLANs (excluding any VLAN explicitly marked untrusted, e.g., Guest/IoT) load the full dashboard in always-on read-only mode (and optional Kiosk mode) without login, while every edit/write/sensitive endpoint requires authenticated Admin login.
+- [x] An optional local break-glass Admin password works **only** from trusted internal VLANs (rejected externally with `403`) so edits remain possible if the WAN/OAuth provider is offline.
+- [x] The OpenWRT reverse proxy workflow pre-flight checks the primary WAN node (including existing `ddns-scripts` status), defaults to port `8443` while rejecting `80`/`443`, deploys `nginx-ssl` + WebSocket proxying + a single-port WAN firewall rule + optional provider DDNS setup only after explicit Admin confirmation (with a manual export fallback), and leaves LuCI completely untouched and accessible internally on ports `80`/`443`.
+- [x] WebSocket/SSE live streams (metrics, live logs, device live traffic, external connections map) function reliably through the OpenWRT Nginx reverse proxy over HTTPS.
+- [x] Removing the reverse proxy cleanly deletes the `wrtpulse` Nginx config and WAN firewall rule (and optionally any `wrtpulse`-managed DDNS entry) without disrupting LuCI.
+- [x] TLS certificate expiration and DNS-to-WAN-IP alignment are monitored and surfaced in Settings (with alert hooks into PRD 0004).
+- [x] Unit tests cover anti-spoofing `X-Forwarded-For` parsing, internal vs. external VLAN zone classification, OAuth allowlist (`viewer` default + `admin` promotion), internal-only break-glass rejection externally, Nginx/UCI firewall/DDNS config template generation, and port `80`/`443` safety validation.
 
 ## 9. Open Questions
 
@@ -179,3 +179,9 @@ Homelab and OpenWRT administrators need two very different access experiences at
 - **TLS & Dynamic DNS:** Supports **Let's Encrypt (free, automated via ACME DNS-01)** as the primary free TLS option alongside **custom cert/key upload**, plus checking for and optionally installing/configuring OpenWRT **`ddns-scripts`** (including free providers like DuckDNS/FreeDNS and paid/domain providers like Cloudflare/Route53/Porkbun/No-IP) for the configured DNS hostname.
 - **External Allowlist Default Role:** Defaults to **`viewer`** (read-only) with an explicit option to promote to **`admin`**.
 - **Default Non-Standard External Port:** `8443` (user-configurable `1024–65535`; `80`/`443` hard-blocked).
+
+## 10. Implementation Notes & Refinements
+
+- **OpenWRT `nginx-ssl` Compatibility:** Automatically sets `nginx.global.uci_enable='0'`, creates a minimal `/etc/nginx/nginx.conf` if absent, and emits modern `http2 on;` syntax.
+- **Foreground ACME DNS-01 Issuance:** Invokes `acme.sh` directly in the foreground with explicit `--server letsencrypt` / `--server letsencrypt_test` and symlinks issued certs to `/etc/nginx/ssl/wrtpulse.{crt,key}` with live streaming incremental step progress (`DeployProgressPanel`).
+- **Signed-In Identity & Break-Glass UX:** Displays signed-in identity, role, provider, and zone in the top bar and sidebar footer, with confirm-password and show/hide eye toggles for local break-glass Admin setup.

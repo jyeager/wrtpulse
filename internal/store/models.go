@@ -595,3 +595,227 @@ type WANLatencyPoint struct {
 	PacketLossPct float64   `json:"packet_loss_pct"`
 	Samples       int       `json:"samples"`
 }
+
+// --- PRD 0004: Syslog Ingestion, Log Explorer & Unified Alerting ---
+
+// SyslogSettings stores direct listener configuration (off by default), retention, and quiet hours.
+type SyslogSettings struct {
+	ListenerEnabled    bool      `json:"listener_enabled"`
+	ListenerUDPEnabled bool      `json:"listener_udp_enabled"`
+	ListenerTCPEnabled bool      `json:"listener_tcp_enabled"`
+	ListenerPort       int       `json:"listener_port"`
+	RateLimitPerSec    int       `json:"rate_limit_per_sec"`
+	RetentionDays      int       `json:"retention_days"`
+	MaxRows            int       `json:"max_rows"`
+	QuietHoursEnabled  bool      `json:"quiet_hours_enabled"`
+	QuietHoursStart    string    `json:"quiet_hours_start"`
+	QuietHoursEnd      string    `json:"quiet_hours_end"`
+	QuietAllowCritical bool      `json:"quiet_allow_critical"`
+	UpdatedAt          time.Time `json:"updated_at"`
+}
+
+// SyslogSource represents an external Linux rsyslog/syslog-ng server polled over SSH.
+type SyslogSource struct {
+	ID                    string           `json:"id"`
+	Name                  string           `json:"name"`
+	Host                  string           `json:"host"`
+	Port                  int              `json:"port"`
+	Username              string           `json:"username"`
+	AuthMethod            string           `json:"auth_method"` // password, key
+	HasPassword           bool             `json:"has_password"`
+	HasSSHKey             bool             `json:"has_ssh_key"`
+	SSHHostKeyFingerprint string           `json:"ssh_host_key_fingerprint,omitempty"`
+	BaseDir               string           `json:"base_dir"`
+	FilePattern           string           `json:"file_pattern"`
+	PollIntervalSec       int              `json:"poll_interval_sec"`
+	Enabled               bool             `json:"enabled"`
+	LastStatus            string           `json:"last_status"`
+	LastError             string           `json:"last_error,omitempty"`
+	LastSyncAt            *time.Time       `json:"last_sync_at,omitempty"`
+	NodeFiles             []SyslogNodeFile `json:"node_files,omitempty"`
+	CreatedAt             time.Time        `json:"created_at"`
+	UpdatedAt             time.Time        `json:"updated_at"`
+}
+
+// SyslogSourceInput holds create/update fields including plaintext credentials (encrypted before storage).
+type SyslogSourceInput struct {
+	Name            string `json:"name"`
+	Host            string `json:"host"`
+	Port            int    `json:"port"`
+	Username        string `json:"username"`
+	AuthMethod      string `json:"auth_method"`
+	Password        string `json:"password,omitempty"`
+	SSHKey          string `json:"ssh_key,omitempty"`
+	BaseDir         string `json:"base_dir"`
+	FilePattern     string `json:"file_pattern"`
+	PollIntervalSec int    `json:"poll_interval_sec"`
+	Enabled         bool   `json:"enabled"`
+}
+
+// SyslogNodeFile maps one PRD 0001 OpenWRT node to its per-node log file on an external syslog server.
+type SyslogNodeFile struct {
+	SourceID  string    `json:"source_id"`
+	NodeID    string    `json:"node_id"`
+	NodeName  string    `json:"node_name,omitempty"`
+	FilePath  string    `json:"file_path"`
+	Status    string    `json:"status"` // matched, needs_path, excluded
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// SyslogCheckpoint persists rotation-safe inode + byte offset per tailed log file.
+type SyslogCheckpoint struct {
+	SourceID   string
+	NodeID     string
+	FilePath   string
+	Inode      uint64
+	ByteOffset int64
+	UpdatedAt  time.Time
+}
+
+// SyslogHostAlias maps an unrecognized syslog source IP or hostname to a PRD 0001 OpenWRT node.
+type SyslogHostAlias struct {
+	ID        string    `json:"id"`
+	Pattern   string    `json:"pattern"`
+	NodeID    string    `json:"node_id"`
+	NodeName  string    `json:"node_name,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// SyslogEntry represents one parsed, normalized syslog message stored in SQLite + FTS5.
+type SyslogEntry struct {
+	ID         int64     `json:"id"`
+	ReceivedAt time.Time `json:"received_at"`
+	EventTS    time.Time `json:"event_ts"`
+	NodeID     string    `json:"node_id,omitempty"`
+	NodeName   string    `json:"node_name,omitempty"`
+	DeviceID   string    `json:"device_id,omitempty"`
+	DeviceName string    `json:"device_name,omitempty"`
+	SourceIP   string    `json:"source_ip,omitempty"`
+	SourceHost string    `json:"source_host,omitempty"`
+	Facility   int       `json:"facility"`
+	Severity   int       `json:"severity"` // 0 Emergency .. 7 Debug
+	AppName    string    `json:"app_name,omitempty"`
+	PID        string    `json:"pid,omitempty"`
+	EventType  string    `json:"event_type,omitempty"`
+	Message    string    `json:"message"`
+	RawLine    string    `json:"raw_line,omitempty"`
+}
+
+// SyslogQuery defines multi-criteria + FTS5 search filters shared by Log Explorer and Syslog Alert Rules.
+type SyslogQuery struct {
+	Q              string     `json:"q,omitempty"`
+	Regex          string     `json:"regex,omitempty"`
+	Exclude        string     `json:"exclude,omitempty"`
+	NodeIDs        []string   `json:"node_ids,omitempty"`
+	IncludeUnowned bool       `json:"include_unassigned,omitempty"`
+	SeverityMax    *int       `json:"severity_max,omitempty"`
+	Severities     []int      `json:"severities,omitempty"`
+	AppNames       []string   `json:"app_names,omitempty"`
+	DeviceID       string     `json:"device_id,omitempty"`
+	HideSelfSSH    bool       `json:"hide_self_ssh,omitempty"`
+	From           *time.Time `json:"from,omitempty"`
+	To             *time.Time `json:"to,omitempty"`
+	BeforeID       int64      `json:"before_id,omitempty"`
+	Limit          int        `json:"limit,omitempty"`
+}
+
+// NodeLogCounts summarizes 24h warning and error counts for one OpenWRT node.
+type NodeLogCounts struct {
+	NodeID       string `json:"node_id"`
+	NodeName     string `json:"node_name"`
+	ErrorCount   int    `json:"error_count"`   // severity <= 3 (Emergency..Error)
+	WarningCount int    `json:"warning_count"` // severity == 4 (Warning)
+	TotalCount   int    `json:"total_count"`
+}
+
+// SyslogSummary is returned by GET /api/v1/logs/summary.
+type SyslogSummary struct {
+	WindowHours  int             `json:"window_hours"`
+	TotalCount   int             `json:"total_count"`
+	ErrorCount   int             `json:"error_count"`
+	WarningCount int             `json:"warning_count"`
+	ByNode       []NodeLogCounts `json:"by_node"`
+	RecentIssues []SyslogEntry   `json:"recent_issues"`
+}
+
+// AlertChannelConfig holds provider-specific settings (encrypted at rest in alert_channels.config_encrypted).
+type AlertChannelConfig struct {
+	// Discord
+	WebhookURL string `json:"webhook_url,omitempty"`
+	Username   string `json:"username,omitempty"`
+	// Pushover
+	AppToken string `json:"app_token,omitempty"`
+	UserKey  string `json:"user_key,omitempty"`
+	Sound    string `json:"sound,omitempty"`
+	Device   string `json:"device,omitempty"`
+	// ntfy
+	ServerURL string `json:"server_url,omitempty"`
+	Topic     string `json:"topic,omitempty"`
+	AuthToken string `json:"auth_token,omitempty"`
+	ClickURL  string `json:"click_url,omitempty"`
+	// Generic Webhook
+	URL          string            `json:"url,omitempty"`
+	Method       string            `json:"method,omitempty"`
+	Headers      map[string]string `json:"headers,omitempty"`
+	BodyTemplate string            `json:"body_template,omitempty"`
+}
+
+// AlertChannel represents one configured notification destination (with secrets masked in API views).
+type AlertChannel struct {
+	ID          string             `json:"id"`
+	Name        string             `json:"name"`
+	Provider    string             `json:"provider"` // discord, pushover, ntfy, webhook
+	Config      AlertChannelConfig `json:"config"`
+	MinSeverity string             `json:"min_severity"` // info, warning, critical
+	Enabled     bool               `json:"enabled"`
+	CreatedAt   time.Time          `json:"created_at"`
+	UpdatedAt   time.Time          `json:"updated_at"`
+}
+
+// AlertRule defines a unified alerting rule across syslog, wan, node, dhcp, and device domains.
+type AlertRule struct {
+	ID             string         `json:"id"`
+	Name           string         `json:"name"`
+	Description    string         `json:"description,omitempty"`
+	Category       string         `json:"category"` // syslog, wan, node, dhcp, device
+	Severity       string         `json:"severity"` // info, warning, critical
+	Condition      map[string]any `json:"condition"`
+	ChannelIDs     []string       `json:"channel_ids"`
+	CooldownSec    int            `json:"cooldown_sec"`
+	NotifyRecovery bool           `json:"notify_recovery"`
+	Enabled        bool           `json:"enabled"`
+	IsBuiltin      bool           `json:"is_builtin"`
+	CreatedAt      time.Time      `json:"created_at"`
+	UpdatedAt      time.Time      `json:"updated_at"`
+}
+
+// AlertEvent represents a fired, acknowledged, or resolved alert instance.
+type AlertEvent struct {
+	ID              string          `json:"id"`
+	RuleID          string          `json:"rule_id,omitempty"`
+	RuleName        string          `json:"rule_name"`
+	ScopeKey        string          `json:"scope_key,omitempty"`
+	Status          string          `json:"status"` // firing, acknowledged, resolved
+	Severity        string          `json:"severity"`
+	Title           string          `json:"title"`
+	Summary         string          `json:"summary"`
+	Context         map[string]any  `json:"context,omitempty"`
+	FiredAt         time.Time       `json:"fired_at"`
+	LastTriggeredAt time.Time       `json:"last_triggered_at"`
+	AcknowledgedAt  *time.Time      `json:"acknowledged_at,omitempty"`
+	ResolvedAt      *time.Time      `json:"resolved_at,omitempty"`
+	Deliveries      []AlertDelivery `json:"deliveries,omitempty"`
+}
+
+// AlertDelivery tracks per-channel notification dispatch status and diagnostics.
+type AlertDelivery struct {
+	ID           string     `json:"id"`
+	AlertEventID string     `json:"alert_event_id"`
+	ChannelID    string     `json:"channel_id,omitempty"`
+	ChannelName  string     `json:"channel_name"`
+	Status       string     `json:"status"` // pending, sent, failed
+	Attempts     int        `json:"attempts"`
+	HTTPStatus   int        `json:"http_status,omitempty"`
+	ErrorMessage string     `json:"error_message,omitempty"`
+	SentAt       *time.Time `json:"sent_at,omitempty"`
+}

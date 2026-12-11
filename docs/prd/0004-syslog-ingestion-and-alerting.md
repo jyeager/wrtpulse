@@ -1,9 +1,9 @@
 # PRD 0004: Syslog Ingestion, Log Explorer & Unified Multi-Channel Alerting (Epic)
 
-- **Status:** Approved
+- **Status:** Implemented
 - **Author:** @jyeager
 - **Created:** 2026-12-01
-- **Updated:** 2026-12-01
+- **Updated:** 2026-12-11
 - **Depends On:**
   - [PRD 0001: Environment Discovery, Inventory & Network Topology](0001-environment-discovery-and-topology.md)
   - [PRD 0002: Connected Devices Inventory & Network Path to WAN](0002-connected-devices-and-network-path.md)
@@ -177,18 +177,18 @@ OpenWRT routers emit rich operational logs via `logd` (`dnsmasq-dhcp`, `hostapd`
 
 ## 8. Acceptance Criteria
 
-- [ ] The built-in direct UDP/TCP syslog listener remains **off by default** and starts listening only when explicitly enabled (with `514:5514` documented as the default Docker port mapping).
-- [ ] External Linux syslog server pull maps **one log file per OpenWRT node**, automatically discovers matching node files, prompts the user for the file path whenever a node's log file cannot be found, and tails lines without duplicates or loss across container restarts and log rotations.
-- [ ] Every ingested log entry is parsed (RFC 3164/5424) and mapped to its source OpenWRT node from PRD 0001 (or labeled `Unassigned` with easy alias mapping).
-- [ ] Parsed `dnsmasq-dhcp` (`DHCPACK`) and `hostapd` (`AP-STA-CONNECTED`/`DISCONNECTED`) logs feed PRD 0002's `DeviceActivityIngestor` in real time.
-- [ ] Users can view all logs globally (clearly showing which OpenWRT node produced each line), run fast full-text + multi-criteria searches (node, severity, daemon, time range), live-tail incoming logs, and view logs scoped to any individual OpenWRT node.
-- [ ] Warnings and errors are surfaced prominently via one-click severity filters, color-coded severity badges, an Overview "Recent Warnings & Errors" panel, and per-node warning/error count indicators.
-- [ ] Log storage stays bounded via batched writes and automatic pruning (default 14 days + configurable max-row cap) with synchronized FTS5 search.
-- [ ] Users can configure and test **Discord**, **Pushover**, **ntfy**, and **Generic Webhook** channels (secrets encrypted at rest) and receive formatted alerts for both syslog rules and unified PRD 0001–0003 rules (WAN down/latency, node offline/load, rogue DHCP, new/watched devices).
-- [ ] Users can create a new syslog alert rule directly from an active Global or Per-Node Log Explorer query (pre-filling text/regex, node scope, severity, daemon, and exclude filters), preview how many stored logs matched over the past 24h, configure instant or burst thresholds, and save it in one flow.
-- [ ] Built-in starter alert rules are pre-created **disabled**, with guided UI suggestions to enable recommended rules once a notification channel is added.
-- [ ] Per-rule cooldowns and deduplication prevent notification storms, optional recovery notifications fire when stateful issues clear, and all fired alerts and delivery receipts are visible in Alert History.
-- [ ] Unit tests cover RFC 3164/5424 & OpenWRT daemon parsers, SSH log-rotation checkpointing, FTS5 search & retention pruning, alert cooldown/dedup/recovery state machine, and payload formatting for Discord, Pushover, ntfy, and generic webhooks using anonymized fixtures.
+- [x] The built-in direct UDP/TCP syslog listener remains **off by default** and starts listening only when explicitly enabled (with `514:5514` documented as the default Docker port mapping).
+- [x] External Linux syslog server pull maps **one log file per OpenWRT node**, automatically discovers matching node files, prompts the user for the file path whenever a node's log file cannot be found, and tails lines without duplicates or loss across container restarts and log rotations.
+- [x] Every ingested log entry is parsed (RFC 3164/5424) and mapped to its source OpenWRT node from PRD 0001 (or labeled `Unassigned` with easy alias mapping).
+- [x] Parsed `dnsmasq-dhcp` (`DHCPACK`) and `hostapd` (`AP-STA-CONNECTED`/`DISCONNECTED`) logs feed PRD 0002's `DeviceActivityIngestor` in real time.
+- [x] Users can view all logs globally (clearly showing which OpenWRT node produced each line), run fast full-text + multi-criteria searches (node, severity, daemon, time range), live-tail incoming logs, and view logs scoped to any individual OpenWRT node.
+- [x] Warnings and errors are surfaced prominently via one-click severity filters, color-coded severity badges, an Overview "Recent Warnings & Errors" panel, and per-node warning/error count indicators.
+- [x] Log storage stays bounded via batched writes and automatic pruning (default 14 days + configurable max-row cap) with synchronized FTS5 search.
+- [x] Users can configure and test **Discord**, **Pushover**, **ntfy**, and **Generic Webhook** channels (secrets encrypted at rest) and receive formatted alerts for both syslog rules and unified PRD 0001–0003 rules (WAN down/latency, node offline/load, rogue DHCP, new/watched devices).
+- [x] Users can create a new syslog alert rule directly from an active Global or Per-Node Log Explorer query (pre-filling text/regex, node scope, severity, daemon, and exclude filters), preview how many stored logs matched over the past 24h, configure instant or burst thresholds, and save it in one flow.
+- [x] Built-in starter alert rules are pre-created **disabled**, with guided UI suggestions to enable recommended rules once a notification channel is added.
+- [x] Per-rule cooldowns and deduplication prevent notification storms, optional recovery notifications fire when stateful issues clear, and all fired alerts and delivery receipts are visible in Alert History.
+- [x] Unit tests cover RFC 3164/5424 & OpenWRT daemon parsers, SSH log-rotation checkpointing, FTS5 search & retention pruning, alert cooldown/dedup/recovery state machine, and payload formatting for Discord, Pushover, ntfy, and generic webhooks using anonymized fixtures.
 
 ## 9. Open Questions
 
@@ -196,3 +196,10 @@ OpenWRT routers emit rich operational logs via `logd` (`dnsmasq-dhcp`, `hostapd`
 - **Direct Syslog Listener Default:** Disabled by default (only listens when explicitly enabled), with `514:5514/udp` (+ TCP) documented as the standard Docker port mapping (and `5514:5514` noted for rootless Docker).
 - **Starter Alert Rules:** Pre-created **disabled** with guided UI suggestions to enable recommended rules once a channel is configured.
 - **External Syslog Server Layout:** One log file per OpenWRT node; auto-discovered per PRD 0001 node, prompting the user for the path (or picking from the directory listing) whenever a node's file cannot be found automatically.
+
+## 10. Implementation Notes & Refinements
+
+- **Persistent SSH Connection Pooling & Noise Suppression:** Added per-host persistent SSH client pooling in `SSHAdapter.RunCommand` so 10s metrics polls no longer spam OpenWRT `dropbear` connect/auth/exit syslog entries, plus a **Hide wrtpulse SSH** toggle (ON by default) in the Log Explorer that suppresses historical polling chatter from `wrtpulse`'s own host IP while always keeping SSH auth failures visible.
+- **Compact Paginated Log Explorer:** Defaults to a dense single-line row layout (`MM/DD HH:MM:SS`, compact severity badge, node, daemon, truncated message) with a **Compact / Detailed** toggle, click-to-expand full row details, **Clear Filters**, cursor-based pagination (`25`/`50`/`100`/`200` rows per page), and `event_ts`-based time-range filtering with request sequence guards.
+- **External Syslog Server Management:** Supports adding, editing (preserving encrypted secrets when left blank), SSH connectivity testing, and per-node file discovery/picking/exclusion in **Settings → Syslog & Retention**.
+- **In-App Alert Visibility & UX:** Fired alerts are always persisted and surfaced in Alert History even with zero external notification channels, with live red firing-count badges on the sidebar **Alerts** icon and top bar bell, stable alphabetical alert rule ordering when toggling, and a clear Read-Only sign-in banner when not authenticated as Admin.

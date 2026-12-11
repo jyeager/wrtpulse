@@ -25,11 +25,11 @@ Copy [`TEMPLATE.md`](TEMPLATE.md) when starting a new PRD.
 
 | ID | Title | Status |
 | --- | --- | --- |
-| `0001` | [Environment Discovery, Inventory & Network Topology (Epic)](0001-environment-discovery-and-topology.md) | Approved |
-| `0002` | [Connected Devices Inventory & Network Path to WAN (Epic)](0002-connected-devices-and-network-path.md) | Approved |
-| `0003` | [Overall System Metrics, Per-Node Telemetry & External Connections Map (Epic)](0003-system-and-node-metrics.md) | Approved |
-| `0004` | [Syslog Ingestion, Log Explorer & Unified Multi-Channel Alerting (Epic)](0004-syslog-ingestion-and-alerting.md) | Approved |
-| `0005` | [Authentication, External Access & OpenWRT Reverse Proxy Deployment (Epic)](0005-auth-and-reverse-proxy.md) | Approved |
+| `0001` | [Environment Discovery, Inventory & Network Topology (Epic)](0001-environment-discovery-and-topology.md) | Implemented |
+| `0002` | [Connected Devices Inventory & Network Path to WAN (Epic)](0002-connected-devices-and-network-path.md) | Implemented |
+| `0003` | [Overall System Metrics, Per-Node Telemetry & External Connections Map (Epic)](0003-system-and-node-metrics.md) | Implemented |
+| `0004` | [Syslog Ingestion, Log Explorer & Unified Multi-Channel Alerting (Epic)](0004-syslog-ingestion-and-alerting.md) | Implemented |
+| `0005` | [Authentication, External Access & OpenWRT Reverse Proxy Deployment (Epic)](0005-auth-and-reverse-proxy.md) | Implemented |
 
 ## Recommended Implementation Order
 

@@ -35,7 +35,7 @@ import PublicOutlinedIcon from '@mui/icons-material/PublicOutlined';
 import AddIcon from '@mui/icons-material/Add';
 import RefreshIcon from '@mui/icons-material/Refresh';
 
-import { api, EnvironmentChange, EnvironmentSnapshot, OverviewMetrics } from '../api/client';
+import { api, EnvironmentChange, EnvironmentSnapshot, OverviewMetrics, SyslogSummary } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { buildVLANColorMap } from '../components/vlanColors';
 import { TimeSeriesChart } from '../components/TimeSeriesChart';
@@ -75,6 +75,7 @@ export function OverviewPage() {
   const [env, setEnv] = useState<EnvironmentSnapshot | null>(null);
   const [changes, setChanges] = useState<EnvironmentChange[]>([]);
   const [metrics, setMetrics] = useState<OverviewMetrics | null>(null);
+  const [logSummary, setLogSummary] = useState<SyslogSummary | null>(null);
   const [range, setRange] = useState('24h');
   const [loading, setLoading] = useState(true);
   const [scanning, setScanning] = useState(false);
@@ -91,14 +92,16 @@ export function OverviewPage() {
   const load = useCallback(async () => {
     try {
       setError(null);
-      const [envData, chgData, metData] = await Promise.all([
+      const [envData, chgData, metData, logData] = await Promise.all([
         api.getEnvironment(),
         api.listChanges(),
         api.getMetricsOverview(range).catch(() => null),
+        api.getLogsSummary(24).catch(() => null),
       ]);
       setEnv(envData);
       setChanges(chgData.changes);
       if (metData) setMetrics(metData);
+      if (logData) setLogSummary(logData);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load environment');
     } finally {
@@ -648,6 +651,60 @@ export function OverviewPage() {
             );
           })()}
         </Grid>
+      )}
+
+      {logSummary && (logSummary.recent_issues?.length ?? 0) > 0 && (
+        <Card variant="outlined">
+          <CardContent>
+            <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+              <Stack direction="row" spacing={1} alignItems="center">
+                <Typography variant="h6">Recent Syslog Warnings &amp; Errors (24h)</Typography>
+                {logSummary.error_count > 0 && (
+                  <Chip size="small" color="error" label={`${logSummary.error_count} Errors`} />
+                )}
+                {logSummary.warning_count > 0 && (
+                  <Chip size="small" color="warning" label={`${logSummary.warning_count} Warnings`} />
+                )}
+              </Stack>
+              <Button size="small" onClick={() => navigate('/logs?severity_max=4')}>
+                View All in Log Explorer
+              </Button>
+            </Stack>
+            <List dense disablePadding>
+              {logSummary.recent_issues.slice(0, 6).map((item) => (
+                <ListItem
+                  key={item.id}
+                  divider
+                  disableGutters
+                  sx={{ cursor: 'pointer' }}
+                  onClick={() => navigate(`/logs?severity_max=4${item.node_id ? `&node_id=${encodeURIComponent(item.node_id)}` : ''}`)}
+                >
+                  <ListItemText
+                    primary={
+                      <Stack direction="row" spacing={1} alignItems="center">
+                        <Chip
+                          size="small"
+                          color={item.severity <= 3 ? 'error' : 'warning'}
+                          label={item.severity <= 3 ? 'ERR' : 'WARN'}
+                        />
+                        <Chip
+                          size="small"
+                          variant="outlined"
+                          label={item.node_name || item.source_host || 'Unassigned'}
+                        />
+                        <Typography variant="body2" fontFamily="monospace" noWrap>
+                          {item.app_name ? `[${item.app_name}] ` : ''}
+                          {item.message}
+                        </Typography>
+                      </Stack>
+                    }
+                    secondary={new Date(item.event_ts || item.received_at).toLocaleString()}
+                  />
+                </ListItem>
+              ))}
+            </List>
+          </CardContent>
+        </Card>
       )}
 
       {changes.length > 0 && (
