@@ -8,7 +8,9 @@ import {
   CardContent,
   Chip,
   CircularProgress,
+  Divider,
   Grid2 as Grid,
+  IconButton,
   List,
   ListItem,
   ListItemText,
@@ -22,6 +24,7 @@ import {
   TableSortLabel,
   ToggleButton,
   ToggleButtonGroup,
+  Tooltip,
   Typography,
   useTheme,
 } from '@mui/material';
@@ -34,6 +37,9 @@ import DevicesOutlinedIcon from '@mui/icons-material/DevicesOutlined';
 import PublicOutlinedIcon from '@mui/icons-material/PublicOutlined';
 import AddIcon from '@mui/icons-material/Add';
 import RefreshIcon from '@mui/icons-material/Refresh';
+import ZoomInIcon from '@mui/icons-material/ZoomIn';
+import ZoomOutIcon from '@mui/icons-material/ZoomOut';
+import CenterFocusStrongIcon from '@mui/icons-material/CenterFocusStrong';
 
 import { api, EnvironmentChange, EnvironmentSnapshot, OverviewMetrics, SyslogSummary } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -66,6 +72,25 @@ function formatUptime(sec: number): string {
   return `${m}m`;
 }
 
+function rangeDurationMs(range: string): number {
+  switch (range) {
+    case '1h':
+      return 3_600_000;
+    case '6h':
+      return 6 * 3_600_000;
+    case '12h':
+      return 12 * 3_600_000;
+    case '24h':
+      return 24 * 3_600_000;
+    case '7d':
+      return 7 * 86_400_000;
+    case '30d':
+      return 30 * 86_400_000;
+    default:
+      return 12 * 3_600_000;
+  }
+}
+
 export function OverviewPage() {
   const navigate = useNavigate();
   const theme = useTheme();
@@ -76,7 +101,9 @@ export function OverviewPage() {
   const [changes, setChanges] = useState<EnvironmentChange[]>([]);
   const [metrics, setMetrics] = useState<OverviewMetrics | null>(null);
   const [logSummary, setLogSummary] = useState<SyslogSummary | null>(null);
-  const [range, setRange] = useState('24h');
+  const [range, setRange] = useState('12h');
+  const [zoomWindow, setZoomWindow] = useState<{ start: number; end: number } | null>(null);
+  const [syncedHoverMs, setSyncedHoverMs] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -249,9 +276,13 @@ export function OverviewPage() {
             size="small"
             exclusive
             value={range}
-            onChange={(_, v: string | null) => v && setRange(v)}
+            onChange={(_, v: string | null) => {
+              if (!v) return;
+              setRange(v);
+              setZoomWindow(null);
+            }}
           >
-            {['1h', '6h', '24h', '7d', '30d'].map((r) => (
+            {['1h', '6h', '12h', '24h', '7d', '30d'].map((r) => (
               <ToggleButton key={r} value={r}>
                 {r}
               </ToggleButton>
@@ -333,128 +364,300 @@ export function OverviewPage() {
         ))}
       </Box>
 
-      {/* WAN STATUS, THROUGHPUT & LATENCY ROW */}
+      {/* UNIFIED SYNCED WAN THROUGHPUT & LATENCY PANEL */}
       {metrics && (env?.nodes.length ?? 0) > 0 && (
         <Grid container spacing={2.5}>
-          {/* WAN Status & Traffic Chart */}
-          <Grid size={{ xs: 12, lg: 7 }}>
-            <Card variant="outlined" sx={{ height: '100%' }}>
-              <CardContent>
-                <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 1.25 }}>
-                  <Stack direction="row" spacing={1} alignItems="baseline" flexWrap="wrap" useFlexGap>
-                    <Typography variant="h6">WAN Status &amp; Throughput ({range})</Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      Updated{' '}
-                      {new Date(
-                        wanSeries.length > 0 ? wanSeries[wanSeries.length - 1].ts : metrics.generated_at,
-                      ).toLocaleTimeString()}
-                    </Typography>
-                  </Stack>
-                  <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                    <Chip size="small" color={reachColor} label={`WAN: ${metrics.wan_reachability}`} />
-                    {metrics.wan_status.map((w) => (
-                      <Chip
-                        key={`${w.node_id}-${w.wan_ifname}`}
-                        size="small"
-                        variant="outlined"
-                        color={w.status === 'up' ? 'success' : 'error'}
-                        label={`${w.wan_ifname}: ${w.ipv4 || w.ipv6 || w.status}${w.uptime_sec ? ` · ${formatUptime(w.uptime_sec)}` : ''}`}
-                      />
-                    ))}
-                  </Stack>
-                </Stack>
+          {(() => {
+            // Anchor the full X-axis domain to the selected range window (e.g., always 12h for '12h'),
+            // ending at the latest sample or generated_at timestamp so partial uptime still shows the true window.
+            let maxDataMs = Date.parse(metrics.generated_at);
+            if (!Number.isFinite(maxDataMs)) maxDataMs = Date.now();
+            for (const b of wanSeries) {
+              const t = Date.parse(b.ts);
+              if (Number.isFinite(t) && t > maxDataMs) maxDataMs = t;
+            }
+            for (const ts of latTimestamps) {
+              const t = Date.parse(ts);
+              if (Number.isFinite(t) && t > maxDataMs) maxDataMs = t;
+            }
+            const fullSpan = rangeDurationMs(range);
+            const fullEnd = maxDataMs;
+            const fullStart = fullEnd - fullSpan;
+            const hasDomain = Number.isFinite(fullStart) && Number.isFinite(fullEnd) && fullEnd > fullStart;
 
-                <Stack spacing={0.5} sx={{ mb: 1.5 }}>
-                  <Stack direction="row" spacing={1.25} alignItems="baseline" flexWrap="wrap" useFlexGap>
-                    <Box sx={{ width: 9, height: 9, borderRadius: '50%', bgcolor: 'primary.main', alignSelf: 'center' }} />
-                    <Typography variant="body2" color="text.secondary" sx={{ minWidth: 100 }}>
-                      Download (RX)
-                    </Typography>
-                    <Typography variant="subtitle2" fontWeight={700} color="primary.main" sx={{ minWidth: 92 }}>
-                      {formatBps(metrics.current_wan_rx_bps)}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      Peak {formatBps(metrics.peak_wan_rx_bps)} · Total {formatBytes(metrics.total_wan_rx_bytes)}
-                    </Typography>
-                  </Stack>
-                  <Stack direction="row" spacing={1.25} alignItems="baseline" flexWrap="wrap" useFlexGap>
-                    <Box sx={{ width: 9, height: 9, borderRadius: '50%', bgcolor: 'success.main', alignSelf: 'center' }} />
-                    <Typography variant="body2" color="text.secondary" sx={{ minWidth: 100 }}>
-                      Upload (TX)
-                    </Typography>
-                    <Typography variant="subtitle2" fontWeight={700} color="success.main" sx={{ minWidth: 92 }}>
-                      {formatBps(metrics.current_wan_tx_bps)}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      Peak {formatBps(metrics.peak_wan_tx_bps)} · Total {formatBytes(metrics.total_wan_tx_bytes)}
-                    </Typography>
-                  </Stack>
-                </Stack>
+            // Compute minimum zoom window from the last 5 samples so zooming in stops at the last 5 samples.
+            const primarySampleMs = (wanSeries.length >= 5 ? wanSeries.map((b) => Date.parse(b.ts)) : latTimestamps.map((ts) => Date.parse(ts)))
+              .filter((t) => Number.isFinite(t))
+              .sort((a, b) => a - b);
+            const hasEnoughSamples = primarySampleMs.length >= 5;
+            const last5Start = hasEnoughSamples ? primarySampleMs[primarySampleMs.length - 5] : fullStart;
+            const minZoomSpanMs = hasEnoughSamples ? Math.max(10_000, fullEnd - last5Start) : fullSpan;
 
-                <TimeSeriesChart
-                  timestamps={wanSeries.map((b) => b.ts)}
-                  series={[
-                    {
-                      key: 'rx',
-                      label: 'Download (RX)',
-                      color: theme.palette.primary.main,
-                      values: wanSeries.map((b) => b.rx_bps),
-                    },
-                    {
-                      key: 'tx',
-                      label: 'Upload (TX)',
-                      color: theme.palette.success.main,
-                      values: wanSeries.map((b) => b.tx_bps),
-                    },
-                  ]}
-                  height={180}
-                  minMaxY={100_000}
-                  formatY={formatBps}
-                  range={range}
-                  emptyMessage="Collecting live WAN throughput samples…"
-                />
-              </CardContent>
-            </Card>
-          </Grid>
+            const viewStart = hasDomain && zoomWindow ? Math.max(fullStart, zoomWindow.start) : fullStart;
+            const viewEnd = hasDomain && zoomWindow ? Math.min(fullEnd, zoomWindow.end) : fullEnd;
+            const curViewSpan = hasDomain ? viewEnd - viewStart : fullSpan;
+            const isZoomed = Boolean(hasDomain && zoomWindow && (viewStart > fullStart + 1000 || viewEnd < fullEnd - 1000));
+            const atLiveEdge = !hasDomain || Math.abs(fullEnd - viewEnd) < 60_000;
+            const canZoomIn = hasDomain && hasEnoughSamples && curViewSpan > minZoomSpanMs + 1000;
 
-          {/* WAN External Latency & Packet Loss */}
-          <Grid size={{ xs: 12, lg: 5 }}>
-            <Card variant="outlined" sx={{ height: '100%' }}>
-              <CardContent>
-                <Typography variant="h6" gutterBottom>
-                  WAN External Latency &amp; Loss
-                </Typography>
-                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
-                  {latTargets.length === 0 ? (
-                    <Typography variant="caption" color="text.secondary">
-                      Running initial latency probes (1.1.1.1, 8.8.8.8)…
+            const handleZoomIn = () => {
+              if (!canZoomIn) return;
+              const nextSpan = Math.max(minZoomSpanMs, curViewSpan * 0.5);
+              if (atLiveEdge) {
+                // Keep anchored to the live edge so repeated zoom-ins drill cleanly down to the last 5 samples.
+                setZoomWindow({
+                  start: Math.max(fullStart, fullEnd - nextSpan),
+                  end: fullEnd,
+                });
+                return;
+              }
+              const center = (viewStart + viewEnd) / 2;
+              setZoomWindow({
+                start: Math.max(fullStart, center - nextSpan / 2),
+                end: Math.min(fullEnd, center + nextSpan / 2),
+              });
+            };
+
+            const handleZoomOut = () => {
+              if (!hasDomain) return;
+              const curSpan = viewEnd - viewStart;
+              const nextSpan = curSpan * 2;
+              if (nextSpan >= fullSpan * 0.98) {
+                setZoomWindow(null);
+                return;
+              }
+              const center = (viewStart + viewEnd) / 2;
+              let s = center - nextSpan / 2;
+              let e = center + nextSpan / 2;
+              if (s < fullStart) {
+                e = Math.min(fullEnd, e + (fullStart - s));
+                s = fullStart;
+              }
+              if (e > fullEnd) {
+                s = Math.max(fullStart, s - (e - fullEnd));
+                e = fullEnd;
+              }
+              setZoomWindow({ start: s, end: e });
+            };
+
+            const formatSpanLabel = (ms: number) => {
+              const mins = Math.max(1, Math.round(ms / 60_000));
+              if (mins >= 60) {
+                const h = Math.floor(mins / 60);
+                const m = mins % 60;
+                return m > 0 ? `${h}h ${m}m` : `${h}h`;
+              }
+              return `${mins}m`;
+            };
+
+            const zoomPresets: { value: string; label: string; ms: number }[] = [
+              { value: '24h', label: '24h', ms: 24 * 3_600_000 },
+              { value: '12h', label: '12h', ms: 12 * 3_600_000 },
+              { value: '6h', label: '6h', ms: 6 * 3_600_000 },
+              { value: '1h', label: '1h', ms: 3_600_000 },
+            ];
+
+            const activeZoomPreset = atLiveEdge
+              ? zoomPresets.find((p) => Math.abs(curViewSpan - p.ms) <= p.ms * 0.02)?.value ?? null
+              : null;
+
+            const handleSelectZoomPreset = (presetValue: string | null) => {
+              if (!presetValue) return;
+              const preset = zoomPresets.find((p) => p.value === presetValue);
+              if (!preset) return;
+              if (preset.ms > fullSpan) {
+                // Expand the fetched range so the backend returns the full requested window.
+                setRange(preset.value);
+                setZoomWindow(null);
+              } else if (Math.abs(preset.ms - fullSpan) < 1000) {
+                setZoomWindow(null);
+              } else {
+                setZoomWindow({
+                  start: fullEnd - preset.ms,
+                  end: fullEnd,
+                });
+              }
+            };
+
+            return (
+              <Grid size={{ xs: 12 }}>
+                <Card variant="outlined">
+                  <CardContent>
+                    {/* Unified Header: WAN Status + Synced Zoom Controls */}
+                    <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 1.25 }}>
+                      <Stack direction="row" spacing={1} alignItems="baseline" flexWrap="wrap" useFlexGap>
+                        <Typography variant="h6">
+                          WAN Throughput &amp; Latency ({isZoomed ? formatSpanLabel(viewEnd - viewStart) : range})
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          Updated{' '}
+                          {new Date(
+                            wanSeries.length > 0 ? wanSeries[wanSeries.length - 1].ts : metrics.generated_at,
+                          ).toLocaleTimeString()}
+                        </Typography>
+                      </Stack>
+                      <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
+                        <Chip size="small" color={reachColor} label={`WAN: ${metrics.wan_reachability}`} />
+                        {metrics.wan_status.map((w) => (
+                          <Chip
+                            key={`${w.node_id}-${w.wan_ifname}`}
+                            size="small"
+                            variant="outlined"
+                            color={w.status === 'up' ? 'success' : 'error'}
+                            label={`${w.wan_ifname}: ${w.ipv4 || w.ipv6 || w.status}${w.uptime_sec ? ` · ${formatUptime(w.uptime_sec)}` : ''}`}
+                          />
+                        ))}
+                        <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
+                        <ToggleButtonGroup
+                          size="small"
+                          exclusive
+                          value={activeZoomPreset}
+                          onChange={(_, v: string | null) => handleSelectZoomPreset(v)}
+                          aria-label="Graph zoom presets"
+                        >
+                          {zoomPresets.map((p) => (
+                            <ToggleButton key={p.value} value={p.value} sx={{ px: 1, py: 0.25, fontSize: 12 }}>
+                              {p.label}
+                            </ToggleButton>
+                          ))}
+                        </ToggleButtonGroup>
+                        <Tooltip title={canZoomIn ? 'Zoom in both graphs (stops at last 5 samples)' : 'At maximum zoom (last 5 samples)'}>
+                          <span>
+                            <IconButton size="small" onClick={handleZoomIn} disabled={!canZoomIn} aria-label="Zoom in graphs">
+                              <ZoomInIcon fontSize="small" />
+                            </IconButton>
+                          </span>
+                        </Tooltip>
+                        <Tooltip title="Zoom out both graphs">
+                          <span>
+                            <IconButton size="small" onClick={handleZoomOut} disabled={!isZoomed} aria-label="Zoom out graphs">
+                              <ZoomOutIcon fontSize="small" />
+                            </IconButton>
+                          </span>
+                        </Tooltip>
+                        <Tooltip title={`Reset zoom to full ${range}`}>
+                          <span>
+                            <IconButton
+                              size="small"
+                              onClick={() => setZoomWindow(null)}
+                              disabled={!isZoomed}
+                              aria-label="Reset graph zoom"
+                            >
+                              <CenterFocusStrongIcon fontSize="small" />
+                            </IconButton>
+                          </span>
+                        </Tooltip>
+                      </Stack>
+                    </Stack>
+
+                    {/* WAN Throughput Section */}
+                    <Stack spacing={0.5} sx={{ mb: 1.25 }}>
+                      <Stack direction="row" spacing={1.25} alignItems="baseline" flexWrap="wrap" useFlexGap>
+                        <Box sx={{ width: 9, height: 9, borderRadius: '50%', bgcolor: 'primary.main', alignSelf: 'center' }} />
+                        <Typography variant="body2" color="text.secondary" sx={{ minWidth: 100 }}>
+                          Download (RX)
+                        </Typography>
+                        <Typography variant="subtitle2" fontWeight={700} color="primary.main" sx={{ minWidth: 92 }}>
+                          {formatBps(metrics.current_wan_rx_bps)}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          Peak {formatBps(metrics.peak_wan_rx_bps)} · Total {formatBytes(metrics.total_wan_rx_bytes)}
+                        </Typography>
+                      </Stack>
+                      <Stack direction="row" spacing={1.25} alignItems="baseline" flexWrap="wrap" useFlexGap>
+                        <Box sx={{ width: 9, height: 9, borderRadius: '50%', bgcolor: 'success.main', alignSelf: 'center' }} />
+                        <Typography variant="body2" color="text.secondary" sx={{ minWidth: 100 }}>
+                          Upload (TX)
+                        </Typography>
+                        <Typography variant="subtitle2" fontWeight={700} color="success.main" sx={{ minWidth: 92 }}>
+                          {formatBps(metrics.current_wan_tx_bps)}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          Peak {formatBps(metrics.peak_wan_tx_bps)} · Total {formatBytes(metrics.total_wan_tx_bytes)}
+                        </Typography>
+                      </Stack>
+                    </Stack>
+
+                    <TimeSeriesChart
+                      timestamps={wanSeries.map((b) => b.ts)}
+                      series={[
+                        {
+                          key: 'rx',
+                          label: 'Download (RX)',
+                          color: theme.palette.primary.main,
+                          values: wanSeries.map((b) => b.rx_bps),
+                        },
+                        {
+                          key: 'tx',
+                          label: 'Upload (TX)',
+                          color: theme.palette.success.main,
+                          values: wanSeries.map((b) => b.tx_bps),
+                        },
+                      ]}
+                      height={165}
+                      minMaxY={100_000}
+                      formatY={formatBps}
+                      range={range}
+                      domainStartMs={hasDomain ? viewStart : undefined}
+                      domainEndMs={hasDomain ? viewEnd : undefined}
+                      hoverTimeMs={syncedHoverMs}
+                      onHoverTimeChange={setSyncedHoverMs}
+                      onBrushZoom={(s, e) => setZoomWindow({ start: s, end: e })}
+                      minBrushSpanMs={minZoomSpanMs}
+                      emptyMessage="Collecting live WAN throughput samples…"
+                    />
+
+                    <Divider sx={{ my: 2 }} />
+
+                    {/* WAN External Latency & Loss Section (Synced X-Axis + Hover + Zoom) */}
+                    <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 1.25 }}>
+                      <Typography variant="subtitle1" fontWeight={600}>
+                        External Latency &amp; Packet Loss
+                      </Typography>
+                      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                        {latTargets.length === 0 ? (
+                          <Typography variant="caption" color="text.secondary">
+                            Running initial latency probes (1.1.1.1, 8.8.8.8)…
+                          </Typography>
+                        ) : (
+                          latTargets.map((t, idx) => (
+                            <Chip
+                              key={t.target}
+                              size="small"
+                              variant="outlined"
+                              sx={{ borderColor: latColors[idx % latColors.length] }}
+                              label={`${t.label || t.target}: ${t.current_rtt_ms.toFixed(1)}ms · jitter ${t.jitter_ms.toFixed(1)}ms · loss ${t.packet_loss_pct.toFixed(0)}%`}
+                            />
+                          ))
+                        )}
+                      </Stack>
+                    </Stack>
+
+                    <TimeSeriesChart
+                      timestamps={latTimestamps}
+                      series={latChartSeries}
+                      height={155}
+                      minMaxY={25}
+                      formatY={(v) => `${v.toFixed(v >= 10 ? 0 : 1)} ms`}
+                      formatTooltipValue={(v) => `${v.toFixed(1)} ms`}
+                      range={range}
+                      domainStartMs={hasDomain ? viewStart : undefined}
+                      domainEndMs={hasDomain ? viewEnd : undefined}
+                      hoverTimeMs={syncedHoverMs}
+                      onHoverTimeChange={setSyncedHoverMs}
+                      onBrushZoom={(s, e) => setZoomWindow({ start: s, end: e })}
+                      minBrushSpanMs={minZoomSpanMs}
+                      emptyMessage="Collecting WAN latency samples…"
+                    />
+
+                    <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75, textAlign: 'right' }}>
+                      Hover to sync crosshair · click &amp; drag across either chart to zoom in
                     </Typography>
-                  ) : (
-                    latTargets.map((t, idx) => (
-                      <Chip
-                        key={t.target}
-                        size="small"
-                        variant="outlined"
-                        sx={{ borderColor: latColors[idx % latColors.length] }}
-                        label={`${t.label || t.target}: ${t.current_rtt_ms.toFixed(1)}ms · jitter ${t.jitter_ms.toFixed(1)}ms · loss ${t.packet_loss_pct.toFixed(0)}%`}
-                      />
-                    ))
-                  )}
-                </Stack>
-
-                <TimeSeriesChart
-                  timestamps={latTimestamps}
-                  series={latChartSeries}
-                  height={180}
-                  minMaxY={25}
-                  formatY={(v) => `${v.toFixed(v >= 10 ? 0 : 1)} ms`}
-                  formatTooltipValue={(v) => `${v.toFixed(1)} ms`}
-                  range={range}
-                  emptyMessage="Collecting WAN latency samples…"
-                />
-              </CardContent>
-            </Card>
-          </Grid>
+                  </CardContent>
+                </Card>
+              </Grid>
+            );
+          })()}
 
           {/* Traffic Breakdowns: Per-VLAN, Per-SSID & Wired Total */}
           {(() => {

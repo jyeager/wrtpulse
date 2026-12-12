@@ -691,6 +691,8 @@ func resolveRangeTier(rangeStr string) (tier string, since time.Time) {
 		return "raw", now.Add(-1 * time.Hour)
 	case "6h":
 		return "raw", now.Add(-6 * time.Hour)
+	case "12h":
+		return "raw", now.Add(-12 * time.Hour)
 	case "7d":
 		return "5m", now.Add(-7 * 24 * time.Hour)
 	case "30d":

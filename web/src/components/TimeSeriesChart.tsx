@@ -18,20 +18,33 @@ export interface TimeSeriesChartProps {
   formatTooltipValue?: (value: number, seriesKey: string) => string;
   range?: string;
   emptyMessage?: string;
+  /** Optional explicit X-axis time domain in epoch ms (used to sync multiple charts). */
+  domainStartMs?: number;
+  domainEndMs?: number;
+  /** Optional externally synchronized hover timestamp in epoch ms. */
+  hoverTimeMs?: number | null;
+  onHoverTimeChange?: (ms: number | null) => void;
+  /** Optional click-and-drag brush zoom callback. */
+  onBrushZoom?: (startMs: number, endMs: number) => void;
+  /** Minimum allowed brush zoom span in ms (defaults to 30s). */
+  minBrushSpanMs?: number;
 }
 
-function formatAxisTime(iso: string, range?: string): string {
-  const d = new Date(iso);
+function formatAxisTime(ms: number, spanMs: number): string {
+  const d = new Date(ms);
   if (Number.isNaN(d.getTime())) return '';
-  if (range === '7d' || range === '30d') {
+  if (spanMs > 36 * 3600 * 1000) {
     return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+  if (spanMs <= 20 * 60 * 1000) {
+    return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   }
   return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }
 
-function formatTooltipTime(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
+function formatTooltipTime(ms: number): string {
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleString(undefined, {
     month: 'short',
     day: 'numeric',
@@ -49,19 +62,26 @@ export function TimeSeriesChart({
   fixedMaxY,
   formatY,
   formatTooltipValue,
-  range,
   emptyMessage = 'Collecting live samples…',
+  domainStartMs,
+  domainEndMs,
+  hoverTimeMs,
+  onHoverTimeChange,
+  onBrushZoom,
+  minBrushSpanMs = 30_000,
 }: TimeSeriesChartProps) {
   const theme = useTheme();
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
   const [measuredW, setMeasuredW] = useState(640);
-  const [hoverState, setHoverState] = useState<{ idx: number; boxX: number; boxW: number } | null>(null);
+  const [localHoverMs, setLocalHoverMs] = useState<number | null>(null);
+  const [brush, setBrush] = useState<{ startX: number; curX: number } | null>(null);
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     const update = () => {
-      const w = Math.floor(el.clientWidth - 16); // subtract p: 1 (8px * 2)
+      const w = Math.floor(el.clientWidth - 16);
       if (w > 180) setMeasuredW(w);
     };
     update();
@@ -80,20 +100,52 @@ export function TimeSeriesChart({
   const plotW = svgW - padLeft - padRight;
   const plotH = svgH - padTop - padBottom;
 
-  const n = timestamps.length;
+  const parsedMs = useMemo(() => timestamps.map((ts) => Date.parse(ts)), [timestamps]);
+
+  const [startMs, endMs] = useMemo(() => {
+    if (domainStartMs !== undefined && domainEndMs !== undefined && domainEndMs > domainStartMs) {
+      return [domainStartMs, domainEndMs];
+    }
+    let minT = Infinity;
+    let maxT = -Infinity;
+    for (const t of parsedMs) {
+      if (Number.isFinite(t)) {
+        if (t < minT) minT = t;
+        if (t > maxT) maxT = t;
+      }
+    }
+    if (!Number.isFinite(minT) || !Number.isFinite(maxT)) return [0, 1];
+    if (maxT === minT) return [minT - 30_000, maxT + 30_000];
+    return [minT, maxT];
+  }, [parsedMs, domainStartMs, domainEndMs]);
+
+  const spanMs = Math.max(1, endMs - startMs);
+
+  // Indices of samples within the visible time domain.
+  const visibleIndices = useMemo(() => {
+    const out: number[] = [];
+    for (let i = 0; i < parsedMs.length; i++) {
+      const t = parsedMs[i];
+      if (Number.isFinite(t) && t >= startMs && t <= endMs) {
+        out.push(i);
+      }
+    }
+    return out;
+  }, [parsedMs, startMs, endMs]);
 
   const maxY = useMemo(() => {
     if (fixedMaxY !== undefined && fixedMaxY > 0) return fixedMaxY;
     let m = minMaxY;
     for (const s of series) {
-      for (const v of s.values) {
+      for (const idx of visibleIndices) {
+        const v = s.values[idx];
         if (Number.isFinite(v) && v > m) m = v;
       }
     }
-    return m * 1.1; // 10% headroom
-  }, [series, minMaxY, fixedMaxY]);
+    return m * 1.1;
+  }, [series, visibleIndices, minMaxY, fixedMaxY]);
 
-  const xFor = (i: number) => (n > 1 ? padLeft + (i / (n - 1)) * plotW : padLeft + plotW / 2);
+  const xForMs = (ms: number) => padLeft + ((ms - startMs) / spanMs) * plotW;
   const yFor = (v: number) => padTop + plotH - Math.max(0, Math.min(1, v / maxY)) * plotH;
 
   const yTicks = [0, 1 / 3, 2 / 3, 1].map((f) => ({
@@ -101,53 +153,129 @@ export function TimeSeriesChart({
     y: padTop + plotH * (1 - f),
   }));
 
-  const xTickIndices = useMemo(() => {
-    if (n === 0) return [] as number[];
-    if (n === 1) return [0];
-    const count = Math.min(5, n);
-    const out: number[] = [];
+  const hasExplicitDomain = domainStartMs !== undefined && domainEndMs !== undefined && domainEndMs > domainStartMs;
+
+  const xTicks = useMemo(() => {
+    if (visibleIndices.length === 0 && !hasExplicitDomain) return [] as { ms: number; x: number }[];
+    const count = 5;
+    const out: { ms: number; x: number }[] = [];
     for (let k = 0; k < count; k++) {
-      const idx = Math.round((k / (count - 1)) * (n - 1));
-      if (out.length === 0 || out[out.length - 1] !== idx) {
-        out.push(idx);
-      }
+      const ms = startMs + (k / (count - 1)) * spanMs;
+      out.push({ ms, x: xForMs(ms) });
     }
     return out;
-  }, [n]);
+  }, [visibleIndices.length, hasExplicitDomain, startMs, spanMs, plotW]);
 
-  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (n === 0) return;
-    const svg = e.currentTarget;
+  const clientToSvgX = (svg: SVGSVGElement, clientX: number, clientY: number): number | null => {
     const ctm = svg.getScreenCTM();
-    if (!ctm) return;
+    if (!ctm) return null;
     const pt = svg.createSVGPoint();
-    pt.x = e.clientX;
-    pt.y = e.clientY;
-    const svgPt = pt.matrixTransform(ctm.inverse());
-    const relX = svgPt.x;
-    if (relX < padLeft - 8 || relX > svgW - padRight + 8) {
-      setHoverState(null);
-      return;
-    }
-    const clamped = Math.max(0, Math.min(plotW, relX - padLeft));
-    const idx = n > 1 ? Math.round((clamped / plotW) * (n - 1)) : 0;
-
-    // Map snapped data point X back to exact CSS pixels inside the wrapper box for tooltip placement.
-    const snapped = svg.createSVGPoint();
-    snapped.x = xFor(idx);
-    snapped.y = padTop;
-    const screenPt = snapped.matrixTransform(ctm);
-    const rect = svg.getBoundingClientRect();
-    setHoverState({
-      idx,
-      boxX: screenPt.x - rect.left,
-      boxW: rect.width,
-    });
+    pt.x = clientX;
+    pt.y = clientY;
+    return pt.matrixTransform(ctm.inverse()).x;
   };
 
-  const activeIdx = hoverState !== null && hoverState.idx < n ? hoverState.idx : null;
-  const hoverX = activeIdx !== null ? xFor(activeIdx) : 0;
-  const tooltipOnLeft = hoverState !== null && hoverState.boxX > hoverState.boxW * 0.58;
+  const setHover = (ms: number | null) => {
+    if (onHoverTimeChange) {
+      onHoverTimeChange(ms);
+    } else {
+      setLocalHoverMs(ms);
+    }
+  };
+
+  const effectiveHoverMs = hoverTimeMs !== undefined ? hoverTimeMs : localHoverMs;
+
+  // Snap effectiveHoverMs to nearest visible sample index (only if within a reasonable proximity).
+  const activeIdx = useMemo(() => {
+    if (effectiveHoverMs === null || visibleIndices.length === 0) return null;
+    let best = visibleIndices[0];
+    let bestDiff = Math.abs(parsedMs[best] - effectiveHoverMs);
+    for (let k = 1; k < visibleIndices.length; k++) {
+      const idx = visibleIndices[k];
+      const diff = Math.abs(parsedMs[idx] - effectiveHoverMs);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        best = idx;
+      }
+    }
+    const maxSnapMs = Math.max(spanMs * 0.1, 120_000);
+    if (bestDiff > maxSnapMs) return null;
+    return best;
+  }, [effectiveHoverMs, visibleIndices, parsedMs, spanMs]);
+
+  // Split visible sample indices into contiguous segments so offline gaps render cleanly without diagonal bridges.
+  const segments = useMemo(() => {
+    if (visibleIndices.length === 0) return [] as number[][];
+    const gapThresholdMs =
+      spanMs > 7 * 86_400_000 ? 6 * 3_600_000 : spanMs > 2 * 86_400_000 ? 45 * 60_000 : 10 * 60_000;
+    const out: number[][] = [];
+    let cur: number[] = [visibleIndices[0]];
+    for (let k = 1; k < visibleIndices.length; k++) {
+      const prevIdx = visibleIndices[k - 1];
+      const idx = visibleIndices[k];
+      if (parsedMs[idx] - parsedMs[prevIdx] > gapThresholdMs) {
+        out.push(cur);
+        cur = [idx];
+      } else {
+        cur.push(idx);
+      }
+    }
+    out.push(cur);
+    return out;
+  }, [visibleIndices, parsedMs, spanMs]);
+
+  const hoverX = activeIdx !== null ? xForMs(parsedMs[activeIdx]) : 0;
+  const tooltipOnLeft = hoverX > padLeft + plotW * 0.58;
+
+  const handlePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!onBrushZoom || (!hasExplicitDomain && visibleIndices.length < 2) || e.button !== 0) return;
+    const x = clientToSvgX(e.currentTarget, e.clientX, e.clientY);
+    if (x === null || x < padLeft || x > svgW - padRight) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setBrush({ startX: x, curX: x });
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (visibleIndices.length === 0 && !hasExplicitDomain) return;
+    const relX = clientToSvgX(e.currentTarget, e.clientX, e.clientY);
+    if (relX === null) return;
+
+    if (brush) {
+      const clampedX = Math.max(padLeft, Math.min(svgW - padRight, relX));
+      setBrush((prev) => (prev ? { ...prev, curX: clampedX } : null));
+    }
+
+    if (relX < padLeft - 8 || relX > svgW - padRight + 8) {
+      setHover(null);
+      return;
+    }
+    const frac = Math.max(0, Math.min(1, (relX - padLeft) / plotW));
+    setHover(startMs + frac * spanMs);
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!brush) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    const x1 = Math.min(brush.startX, brush.curX);
+    const x2 = Math.max(brush.startX, brush.curX);
+    setBrush(null);
+    if (onBrushZoom && x2 - x1 >= 10) {
+      const f1 = Math.max(0, Math.min(1, (x1 - padLeft) / plotW));
+      const f2 = Math.max(0, Math.min(1, (x2 - padLeft) / plotW));
+      const newStart = startMs + f1 * spanMs;
+      const newEnd = startMs + f2 * spanMs;
+      const minSpan = Math.max(10_000, minBrushSpanMs);
+      if (newEnd - newStart >= minSpan) {
+        onBrushZoom(newStart, newEnd);
+      } else {
+        const mid = (newStart + newEnd) / 2;
+        const clampedStart = Math.max(startMs, Math.min(endMs - minSpan, mid - minSpan / 2));
+        onBrushZoom(clampedStart, Math.min(endMs, clampedStart + minSpan));
+      }
+    }
+  };
 
   return (
     <Box
@@ -162,12 +290,19 @@ export function TimeSeriesChart({
       }}
     >
       <svg
+        ref={svgRef}
         viewBox={`0 0 ${svgW} ${svgH}`}
         width="100%"
         height={height}
-        style={{ display: 'block', touchAction: 'pan-y', cursor: n > 0 ? 'crosshair' : 'default' }}
+        style={{ display: 'block', touchAction: 'pan-y', cursor: visibleIndices.length > 0 ? 'crosshair' : 'default' }}
+        onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
-        onPointerLeave={() => setHoverState(null)}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={() => setBrush(null)}
+        onPointerLeave={() => {
+          setHover(null);
+          setBrush(null);
+        }}
       >
         {/* Horizontal gridlines + Y-axis labels */}
         {yTicks.map((t, i) => (
@@ -204,50 +339,66 @@ export function TimeSeriesChart({
         />
 
         {/* X-axis time ticks */}
-        {xTickIndices.map((idx) => {
-          const x = xFor(idx);
-          return (
-            <g key={`x-${idx}`}>
-              <line
-                x1={x}
-                y1={padTop + plotH}
-                x2={x}
-                y2={padTop + plotH + 4}
-                stroke={theme.palette.divider}
-                strokeWidth={1}
-              />
-              <text
-                x={x}
-                y={svgH - 6}
-                textAnchor={idx === 0 ? 'start' : idx === n - 1 ? 'end' : 'middle'}
-                fontSize="10"
-                fill={theme.palette.text.secondary}
-              >
-                {formatAxisTime(timestamps[idx], range)}
-              </text>
-            </g>
-          );
-        })}
+        {xTicks.map((t, idx) => (
+          <g key={`x-${idx}`}>
+            <line
+              x1={t.x}
+              y1={padTop + plotH}
+              x2={t.x}
+              y2={padTop + plotH + 4}
+              stroke={theme.palette.divider}
+              strokeWidth={1}
+            />
+            <text
+              x={t.x}
+              y={svgH - 6}
+              textAnchor={idx === 0 ? 'start' : idx === xTicks.length - 1 ? 'end' : 'middle'}
+              fontSize="10"
+              fill={theme.palette.text.secondary}
+            >
+              {formatAxisTime(t.ms, spanMs)}
+            </text>
+          </g>
+        ))}
 
         {/* Data lines */}
-        {n > 1 ? (
-          series.map((s) => {
-            const pts = s.values
-              .slice(0, n)
-              .map((v, i) => `${xFor(i).toFixed(1)},${yFor(Number.isFinite(v) ? v : 0).toFixed(1)}`)
-              .join(' ');
-            return (
-              <polyline
-                key={s.key}
-                fill="none"
-                stroke={s.color}
-                strokeWidth="2.1"
-                strokeLinejoin="round"
-                strokeLinecap="round"
-                points={pts}
-              />
-            );
-          })
+        {visibleIndices.length > 0 ? (
+          series.map((s) => (
+            <g key={s.key}>
+              {segments.map((seg, segIdx) => {
+                if (seg.length === 1) {
+                  const idx = seg[0];
+                  const v = s.values[idx];
+                  return (
+                    <circle
+                      key={`${s.key}-pt-${segIdx}`}
+                      cx={xForMs(parsedMs[idx])}
+                      cy={yFor(Number.isFinite(v) ? v : 0)}
+                      r={2.5}
+                      fill={s.color}
+                    />
+                  );
+                }
+                const pts = seg
+                  .map((idx) => {
+                    const v = s.values[idx];
+                    return `${xForMs(parsedMs[idx]).toFixed(1)},${yFor(Number.isFinite(v) ? v : 0).toFixed(1)}`;
+                  })
+                  .join(' ');
+                return (
+                  <polyline
+                    key={`${s.key}-seg-${segIdx}`}
+                    fill="none"
+                    stroke={s.color}
+                    strokeWidth="2.1"
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                    points={pts}
+                  />
+                );
+              })}
+            </g>
+          ))
         ) : (
           <text
             x={padLeft + plotW / 2}
@@ -260,7 +411,22 @@ export function TimeSeriesChart({
           </text>
         )}
 
-        {/* Interactive hover crosshair + highlight dots */}
+        {/* Drag-to-zoom selection highlight */}
+        {brush && Math.abs(brush.curX - brush.startX) > 4 && (
+          <rect
+            x={Math.min(brush.startX, brush.curX)}
+            y={padTop}
+            width={Math.abs(brush.curX - brush.startX)}
+            height={plotH}
+            fill={theme.palette.primary.main}
+            fillOpacity={0.18}
+            stroke={theme.palette.primary.main}
+            strokeWidth={1}
+            strokeDasharray="3 2"
+          />
+        )}
+
+        {/* Synchronized hover crosshair + highlight dots */}
         {activeIdx !== null && (
           <g style={{ pointerEvents: 'none' }}>
             <line
@@ -293,27 +459,27 @@ export function TimeSeriesChart({
       </svg>
 
       {/* Floating point tooltip */}
-      {activeIdx !== null && hoverState !== null && (
+      {activeIdx !== null && !brush && (
         <Paper
           elevation={4}
           sx={{
             position: 'absolute',
             top: 10,
             ...(tooltipOnLeft
-              ? { right: Math.max(8, hoverState.boxW - hoverState.boxX + 16) }
-              : { left: Math.max(8, hoverState.boxX + 16) }),
+              ? { right: Math.max(8, svgW - hoverX + 16) }
+              : { left: Math.max(8, hoverX + 16) }),
             px: 1.25,
             py: 0.75,
             pointerEvents: 'none',
             zIndex: 2,
-            minWidth: 150,
+            minWidth: 155,
             border: 1,
             borderColor: 'divider',
             bgcolor: 'background.paper',
           }}
         >
           <Typography variant="caption" fontWeight={700} display="block" sx={{ mb: 0.25 }}>
-            {formatTooltipTime(timestamps[activeIdx])}
+            {formatTooltipTime(parsedMs[activeIdx])}
           </Typography>
           <Stack spacing={0.25}>
             {series.map((s) => {
