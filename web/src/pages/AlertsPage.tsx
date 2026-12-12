@@ -42,6 +42,7 @@ import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import DoneAllIcon from '@mui/icons-material/DoneAll';
 import RefreshIcon from '@mui/icons-material/Refresh';
+import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
 
 import {
   AlertChannel,
@@ -758,6 +759,93 @@ export function AlertsPage() {
                 />
               </>
             )}
+
+            {/* Provider-specific Bot / App Icon Downloads */}
+            {(() => {
+              const iconMeta: Record<
+                'discord' | 'pushover' | 'ntfy' | 'webhook',
+                {
+                  title: string;
+                  hint: string;
+                  round?: boolean;
+                  files: { label: string; href: string; filename: string; preview: string }[];
+                }
+              > = {
+                discord: {
+                  title: 'Discord Webhook Avatar (Round PNG)',
+                  hint: 'Discord requires PNG/JPG (SVG not supported) and crops avatars to a circle — 512×512 PNG pre-padded for round framing:',
+                  round: true,
+                  files: [
+                    { label: 'Light PNG (512px)', href: '/brand/wrtpulse-discord-light.png', filename: 'wrtpulse-discord-light.png', preview: '/brand/wrtpulse-discord-light.png' },
+                    { label: 'Dark PNG (512px)', href: '/brand/wrtpulse-discord-dark.png', filename: 'wrtpulse-discord-dark.png', preview: '/brand/wrtpulse-discord-dark.png' },
+                  ],
+                },
+                pushover: {
+                  title: 'Pushover Application Icon (72×72 PNG)',
+                  hint: 'Pushover recommends a 72×72 PNG icon when registering your wrtpulse application:',
+                  files: [
+                    { label: 'Light PNG (72px)', href: '/brand/wrtpulse-pushover-light.png', filename: 'wrtpulse-pushover-light.png', preview: '/brand/wrtpulse-pushover-light.png' },
+                    { label: 'Dark PNG (72px)', href: '/brand/wrtpulse-pushover-dark.png', filename: 'wrtpulse-pushover-dark.png', preview: '/brand/wrtpulse-pushover-dark.png' },
+                  ],
+                },
+                ntfy: {
+                  title: 'ntfy Notification Icon (256×256 PNG)',
+                  hint: 'Use a 256×256 PNG icon for best compatibility across ntfy mobile and web clients:',
+                  files: [
+                    { label: 'Light PNG (256px)', href: '/brand/wrtpulse-icon-light-256.png', filename: 'wrtpulse-icon-light-256.png', preview: '/brand/wrtpulse-icon-light-256.png' },
+                    { label: 'Dark PNG (256px)', href: '/brand/wrtpulse-icon-dark-256.png', filename: 'wrtpulse-icon-dark-256.png', preview: '/brand/wrtpulse-icon-dark-256.png' },
+                  ],
+                },
+                webhook: {
+                  title: 'Webhook / Bot Icons (PNG & SVG)',
+                  hint: 'Download a 256×256 PNG or scalable SVG icon for Slack, Gotify, Home Assistant, or custom receivers:',
+                  files: [
+                    { label: 'Light PNG', href: '/brand/wrtpulse-icon-light-256.png', filename: 'wrtpulse-icon-light-256.png', preview: '/brand/wrtpulse-icon-light-256.png' },
+                    { label: 'Dark PNG', href: '/brand/wrtpulse-icon-dark-256.png', filename: 'wrtpulse-icon-dark-256.png', preview: '/brand/wrtpulse-icon-dark-256.png' },
+                    { label: 'Light SVG', href: '/brand/wrtpulse-icon-light.svg', filename: 'wrtpulse-icon-light.svg', preview: '/brand/wrtpulse-icon-light.svg' },
+                    { label: 'Dark SVG', href: '/brand/wrtpulse-icon-dark.svg', filename: 'wrtpulse-icon-dark.svg', preview: '/brand/wrtpulse-icon-dark.svg' },
+                  ],
+                },
+              };
+              const meta = iconMeta[chProvider];
+              return (
+                <Box sx={{ p: 1.5, borderRadius: 2, border: 1, borderColor: 'divider', bgcolor: 'action.hover' }}>
+                  <Typography variant="subtitle2" fontWeight={600}>
+                    {meta.title}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.25 }}>
+                    {meta.hint}
+                  </Typography>
+                  <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap alignItems="center">
+                    {meta.files.map((f) => (
+                      <Stack key={f.filename} direction="row" spacing={0.75} alignItems="center">
+                        <Box
+                          component="img"
+                          src={f.preview}
+                          alt={f.label}
+                          sx={{
+                            width: 28,
+                            height: 28,
+                            borderRadius: meta.round ? '50%' : 1,
+                            display: 'block',
+                          }}
+                        />
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          component="a"
+                          href={f.href}
+                          download={f.filename}
+                          startIcon={<DownloadOutlinedIcon fontSize="small" />}
+                        >
+                          {f.label}
+                        </Button>
+                      </Stack>
+                    ))}
+                  </Stack>
+                </Box>
+              );
+            })()}
 
             <FormControlLabel
               control={<Switch checked={chEnabled} onChange={(_, v) => setChEnabled(v)} />}
