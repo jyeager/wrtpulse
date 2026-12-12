@@ -428,6 +428,42 @@ func (s *Server) handleListAuthAudit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, events)
 }
 
+func (s *Server) handleGetEncryptionStatus(w http.ResponseWriter, r *http.Request) {
+	c := s.store.Cipher()
+	if c == nil {
+		writeError(w, http.StatusInternalServerError, "encryption cipher unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, c.Metadata())
+}
+
+func (s *Server) handleRetrieveEncryptionKeyBackup(w http.ResponseWriter, r *http.Request) {
+	c := s.store.Cipher()
+	if c == nil {
+		writeError(w, http.StatusInternalServerError, "encryption cipher unavailable")
+		return
+	}
+	rc := auth.FromContext(r.Context())
+	meta := c.Metadata()
+	_ = s.store.RecordAuditEvent(
+		r.Context(),
+		"encryption_key_backup_retrieved",
+		rc.ClientIP.String(),
+		string(rc.Zone),
+		rc.UserEmail,
+		fmt.Sprintf("source=%s fingerprint=%s", meta.Source, meta.Fingerprint),
+	)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"master_key_base64": c.ExportKeyBase64(),
+		"fingerprint":       meta.Fingerprint,
+		"source":            meta.Source,
+		"algorithm":         meta.Algorithm,
+		"filename":          "wrtpulse_master_key",
+	})
+}
+
 func (s *Server) issueSessionCookie(w http.ResponseWriter, r *http.Request, cfg store.AuthSettings, email, name, provider, role, clientIP string) error {
 	rawToken, err := auth.GenerateRandomToken(32)
 	if err != nil {

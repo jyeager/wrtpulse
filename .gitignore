@@ -36,6 +36,7 @@ pnpm-debug.log*
 .env
 .env.local
 .env.*.local
+deploy/secrets/
 
 # OS & Editor files
 .DS_Store

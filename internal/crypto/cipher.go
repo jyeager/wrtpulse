@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -14,15 +15,35 @@ import (
 	"strings"
 )
 
-const keyFileName = ".master.key"
+const (
+	keyFileName             = ".master.key"
+	DefaultDockerSecretPath = "/run/secrets/wrtpulse_master_key"
+)
+
+// KeyMetadata describes where the active AES-256 master key was loaded from without exposing the key itself.
+type KeyMetadata struct {
+	Source          string `json:"source"`            // docker_secret, env, data_keyfile, memory
+	KeyPath         string `json:"key_path"`          // file path if loaded from disk/secret
+	Fingerprint     string `json:"fingerprint"`       // first 12 hex chars of SHA-256(key)
+	Algorithm       string `json:"algorithm"`         // AES-256-GCM
+	SeparatedFromDB bool   `json:"separated_from_db"` // true when not stored in dataDir alongside SQLite
+}
 
 // Cipher encrypts and decrypts secrets at rest using AES-256-GCM.
 type Cipher struct {
-	aead cipher.AEAD
+	aead        cipher.AEAD
+	rawKey      []byte
+	source      string
+	keyPath     string
+	fingerprint string
 }
 
 // NewFromKey constructs a Cipher from a raw 32-byte AES-256 key.
 func NewFromKey(key []byte) (*Cipher, error) {
+	return newFromKeyWithMeta(key, "memory", "")
+}
+
+func newFromKeyWithMeta(key []byte, source, keyPath string) (*Cipher, error) {
 	if len(key) != 32 {
 		return nil, fmt.Errorf("aes-256 key must be 32 bytes, got %d", len(key))
 	}
@@ -34,15 +55,67 @@ func NewFromKey(key []byte) (*Cipher, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create gcm: %w", err)
 	}
-	return &Cipher{aead: aead}, nil
+	rawCopy := make([]byte, 32)
+	copy(rawCopy, key)
+	sum := sha256.Sum256(rawCopy)
+	return &Cipher{
+		aead:        aead,
+		rawKey:      rawCopy,
+		source:      source,
+		keyPath:     keyPath,
+		fingerprint: hex.EncodeToString(sum[:])[:12],
+	}, nil
+}
+
+// Metadata returns non-sensitive information about the active encryption key.
+func (c *Cipher) Metadata() KeyMetadata {
+	return KeyMetadata{
+		Source:          c.source,
+		KeyPath:         c.keyPath,
+		Fingerprint:     c.fingerprint,
+		Algorithm:       "AES-256-GCM",
+		SeparatedFromDB: c.source != "data_keyfile",
+	}
+}
+
+// ExportKeyBase64 returns the canonical 32-byte base64-encoded master key for admin backup.
+func (c *Cipher) ExportKeyBase64() string {
+	return base64.StdEncoding.EncodeToString(c.rawKey)
 }
 
 // LoadOrCreateMasterKey loads a 32-byte key from envKey (if non-empty) or from
 // <dataDir>/.master.key, creating a new 0600 keyfile on first boot if absent.
 func LoadOrCreateMasterKey(dataDir, envKey string) (*Cipher, error) {
+	return LoadMasterKey(dataDir, envKey, "")
+}
+
+// LoadMasterKey loads the 32-byte AES-256 master key using the following priority:
+//  1. secretKeyFile (WRTPULSE_SECRET_KEY_FILE) — required to exist and be non-empty if set
+//  2. Default Docker secret path (/run/secrets/wrtpulse_master_key) if present on disk
+//  3. envKey (WRTPULSE_SECRET_KEY) if non-empty
+//  4. Fallback keyfile at <dataDir>/.master.key (auto-generated with 0600 permissions if absent)
+func LoadMasterKey(dataDir, envKey, secretKeyFile string) (*Cipher, error) {
+	if trimmedPath := strings.TrimSpace(secretKeyFile); trimmedPath != "" {
+		raw, err := os.ReadFile(trimmedPath)
+		if err != nil {
+			return nil, fmt.Errorf("read WRTPULSE_SECRET_KEY_FILE %q: %w", trimmedPath, err)
+		}
+		trimmedVal := strings.TrimSpace(string(raw))
+		if trimmedVal == "" {
+			return nil, fmt.Errorf("WRTPULSE_SECRET_KEY_FILE %q is empty", trimmedPath)
+		}
+		return newFromKeyWithMeta(deriveKey(trimmedVal), "docker_secret", trimmedPath)
+	}
+
+	if raw, err := os.ReadFile(DefaultDockerSecretPath); err == nil {
+		if trimmedVal := strings.TrimSpace(string(raw)); trimmedVal != "" {
+			return newFromKeyWithMeta(deriveKey(trimmedVal), "docker_secret", DefaultDockerSecretPath)
+		}
+	}
+
 	if strings.TrimSpace(envKey) != "" {
 		key := deriveKey(envKey)
-		return NewFromKey(key)
+		return newFromKeyWithMeta(key, "env", "")
 	}
 
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
@@ -52,11 +125,12 @@ func LoadOrCreateMasterKey(dataDir, envKey string) (*Cipher, error) {
 
 	raw, err := os.ReadFile(keyPath)
 	if err == nil {
-		key, decErr := base64.StdEncoding.DecodeString(strings.TrimSpace(string(raw)))
+		trimmedVal := strings.TrimSpace(string(raw))
+		key, decErr := base64.StdEncoding.DecodeString(trimmedVal)
 		if decErr != nil {
 			return nil, fmt.Errorf("decode master keyfile %q: %w", keyPath, decErr)
 		}
-		return NewFromKey(key)
+		return newFromKeyWithMeta(key, "data_keyfile", keyPath)
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("read master keyfile %q: %w", keyPath, err)
@@ -70,7 +144,7 @@ func LoadOrCreateMasterKey(dataDir, envKey string) (*Cipher, error) {
 	if err := os.WriteFile(keyPath, []byte(encoded), 0o600); err != nil {
 		return nil, fmt.Errorf("write master keyfile %q: %w", keyPath, err)
 	}
-	return NewFromKey(key)
+	return newFromKeyWithMeta(key, "data_keyfile", keyPath)
 }
 
 // deriveKey accepts either a base64-encoded 32-byte key or hashes an arbitrary passphrase.

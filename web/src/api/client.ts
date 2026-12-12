@@ -366,6 +366,22 @@ export interface AuthSessionItem {
   current?: boolean;
 }
 
+export interface EncryptionKeyStatus {
+  source: 'docker_secret' | 'env' | 'data_keyfile' | 'memory' | string;
+  key_path: string;
+  fingerprint: string;
+  algorithm: string;
+  separated_from_db: boolean;
+}
+
+export interface EncryptionKeyBackup {
+  master_key_base64: string;
+  fingerprint: string;
+  source: string;
+  algorithm: string;
+  filename: string;
+}
+
 export interface AuthAuditEntry {
   id: string;
   ts: string;
@@ -976,6 +992,9 @@ export const api = {
   revokeAllSessions: () =>
     request<{ revoked: number }>('/api/v1/auth/sessions', { method: 'DELETE' }),
   listAuthAudit: (limit = 100) => request<AuthAuditEntry[]>(`/api/v1/auth/audit?limit=${limit}`),
+  getEncryptionStatus: () => request<EncryptionKeyStatus>('/api/v1/settings/encryption'),
+  retrieveEncryptionKeyBackup: () =>
+    request<EncryptionKeyBackup>('/api/v1/settings/encryption/backup', { method: 'POST' }),
 
   getReverseProxyConfig: () => request<ReverseProxyConfig>('/api/v1/reverse-proxy/config'),
   updateReverseProxyConfig: (input: ReverseProxyConfigUpdate) =>

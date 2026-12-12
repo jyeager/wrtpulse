@@ -114,6 +114,8 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("DELETE /api/v1/auth/sessions/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handleDeleteSession)))
 	s.mux.Handle("DELETE /api/v1/auth/sessions", s.policy.RequireAdmin(http.HandlerFunc(s.handleDeleteAllSessions)))
 	s.mux.Handle("GET /api/v1/auth/audit", s.policy.RequireAdmin(http.HandlerFunc(s.handleListAuthAudit)))
+	s.mux.Handle("GET /api/v1/settings/encryption", s.policy.RequireAdmin(http.HandlerFunc(s.handleGetEncryptionStatus)))
+	s.mux.Handle("POST /api/v1/settings/encryption/backup", s.policy.RequireAdmin(http.HandlerFunc(s.handleRetrieveEncryptionKeyBackup)))
 
 	// OpenWRT Reverse Proxy, TLS ACME & DDNS endpoints (strictly RequireAdmin).
 	s.mux.Handle("GET /api/v1/reverse-proxy/config", s.policy.RequireAdmin(http.HandlerFunc(s.handleGetReverseProxyConfig)))

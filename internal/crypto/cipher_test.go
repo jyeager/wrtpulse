@@ -58,4 +58,55 @@ func TestEnvKeyAndEmptyString(t *testing.T) {
 	if err != nil || dec != "" {
 		t.Fatalf("expected empty decrypt to return empty string, got (%q, %v)", dec, err)
 	}
+	meta := c.Metadata()
+	if meta.Source != "env" || !meta.SeparatedFromDB || len(meta.Fingerprint) != 12 {
+		t.Fatalf("unexpected env metadata: %+v", meta)
+	}
+}
+
+func TestLoadMasterKeyFromDockerSecretFileAndExport(t *testing.T) {
+	dir := t.TempDir()
+	secretDir := t.TempDir()
+	secretFile := filepath.Join(secretDir, "wrtpulse_master_key")
+
+	// Start with an auto-generated key, export it, and write it as a Docker secret file.
+	orig, err := LoadMasterKey(dir, "", "")
+	if err != nil {
+		t.Fatalf("LoadMasterKey(data_keyfile): %v", err)
+	}
+	if orig.Metadata().Source != "data_keyfile" || orig.Metadata().SeparatedFromDB {
+		t.Fatalf("expected data_keyfile metadata, got %+v", orig.Metadata())
+	}
+	enc, err := orig.Encrypt("router-admin-secret")
+	if err != nil {
+		t.Fatalf("Encrypt: %v", err)
+	}
+
+	exported := orig.ExportKeyBase64()
+	if err := os.WriteFile(secretFile, []byte(exported+"\n"), 0o600); err != nil {
+		t.Fatalf("write secret file: %v", err)
+	}
+
+	// Reload from the Docker secret file and confirm it decrypts data encrypted by orig
+	// and reports separated_from_db=true with matching fingerprint.
+	fromSecret, err := LoadMasterKey(t.TempDir(), "ignored-env-key", secretFile)
+	if err != nil {
+		t.Fatalf("LoadMasterKey(docker_secret): %v", err)
+	}
+	meta := fromSecret.Metadata()
+	if meta.Source != "docker_secret" || !meta.SeparatedFromDB || meta.KeyPath != secretFile {
+		t.Fatalf("unexpected docker_secret metadata: %+v", meta)
+	}
+	if meta.Fingerprint != orig.Metadata().Fingerprint {
+		t.Fatalf("fingerprint mismatch: got %q, want %q", meta.Fingerprint, orig.Metadata().Fingerprint)
+	}
+	dec, err := fromSecret.Decrypt(enc)
+	if err != nil || dec != "router-admin-secret" {
+		t.Fatalf("Decrypt with docker secret key = (%q, %v), want %q", dec, err, "router-admin-secret")
+	}
+
+	// Missing explicit WRTPULSE_SECRET_KEY_FILE must return an error instead of silently creating a new key.
+	if _, err := LoadMasterKey(t.TempDir(), "", filepath.Join(secretDir, "does-not-exist")); err == nil {
+		t.Fatal("expected error when explicit secretKeyFile does not exist")
+	}
 }

@@ -14,10 +14,13 @@ services:
     environment:
       WRTPULSE_LISTEN_ADDR: ":8080"
       WRTPULSE_DATA_DIR: "/data"
-      # Optional: specify a master encryption key (otherwise auto-generated at /data/.master.key)
-      # WRTPULSE_SECRET_KEY: ""
+      # Master encryption key loaded from a Docker secret (kept separate from /data/wrtpulse.db).
+      # Run ./deploy/install.sh to enter an existing key or generate a new one at deploy/secrets/wrtpulse_master_key.
+      WRTPULSE_SECRET_KEY_FILE: "/run/secrets/wrtpulse_master_key"
       # Optional: trusted reverse proxy IP(s), e.g. primary OpenWRT WAN router LAN IP
       # WRTPULSE_TRUSTED_PROXIES: "192.168.1.1"
+    secrets:
+      - wrtpulse_master_key
     volumes:
       - wrtpulse_data:/data
     healthcheck:
@@ -25,6 +28,10 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+
+secrets:
+  wrtpulse_master_key:
+    file: ./secrets/wrtpulse_master_key
 
 volumes:
   wrtpulse_data:

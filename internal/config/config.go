@@ -15,6 +15,7 @@ type Config struct {
 	DBPath         string
 	SeedFile       string
 	SecretKey      string
+	SecretKeyFile  string
 	TrustedProxies []netip.Prefix
 	InternalCIDRs  []netip.Prefix
 }
@@ -80,6 +81,7 @@ func LoadFromEnv(getenv func(string) string) (Config, error) {
 		DBPath:         dbPath,
 		SeedFile:       seedFile,
 		SecretKey:      strings.TrimSpace(getenv("WRTPULSE_SECRET_KEY")),
+		SecretKeyFile:  strings.TrimSpace(getenv("WRTPULSE_SECRET_KEY_FILE")),
 		TrustedProxies: trustedProxies,
 		InternalCIDRs:  internalCIDRs,
 	}, nil

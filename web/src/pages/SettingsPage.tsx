@@ -83,6 +83,7 @@ import {
 } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { SyslogSettingsTab } from '../components/SyslogSettingsTab';
+import { EncryptionKeyCard } from '../components/EncryptionKeyCard';
 
 const DDNS_PROVIDERS = [
   { value: 'duckdns.org', label: 'DuckDNS (duckdns.org)' },
@@ -1006,6 +1007,8 @@ export function SettingsPage() {
                   {savingAuth ? 'Saving…' : 'Save Auth Settings'}
                 </Button>
               </Box>
+
+              <EncryptionKeyCard onToast={setToast} />
             </Stack>
           )}
 

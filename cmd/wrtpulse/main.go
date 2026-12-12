@@ -45,10 +45,16 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
-	cipher, err := crypto.LoadOrCreateMasterKey(cfg.DataDir, cfg.SecretKey)
+	cipher, err := crypto.LoadMasterKey(cfg.DataDir, cfg.SecretKey, cfg.SecretKeyFile)
 	if err != nil {
 		return err
 	}
+	keyMeta := cipher.Metadata()
+	logger.Info("loaded master encryption key",
+		"source", keyMeta.Source,
+		"separated_from_db", keyMeta.SeparatedFromDB,
+		"fingerprint", keyMeta.Fingerprint,
+	)
 
 	st, err := store.Open(ctx, cfg.DBPath, cipher)
 	if err != nil {

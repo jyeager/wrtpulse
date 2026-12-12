@@ -78,6 +78,11 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
+// Cipher returns the active master encryption cipher.
+func (s *Store) Cipher() *crypto.Cipher {
+	return s.cipher
+}
+
 // Subscribe registers a callback invoked whenever environment metadata changes.
 func (s *Store) Subscribe(fn func()) {
 	s.mu.Lock()
