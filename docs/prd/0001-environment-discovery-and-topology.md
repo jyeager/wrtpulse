@@ -200,3 +200,4 @@ To keep implementation incremental and reviewable, this epic can be delivered in
 - **Grouped Inventory Views:** Clustered VLANs by VLAN ID, Wi-Fi networks by SSID, radios by hardware device, and DHCP servers correlated by IP and grouped by serving node.
 - **Consistent Cross-Screen VLAN Colors:** Shared deterministic VLAN color palette (`vlanColors.ts`) used consistently across Topology, VLANs, Devices, and Overview traffic breakdowns.
 - **Intermediate Unmanaged Device Highlighting:** Device-to-WAN topology overlays highlight intermediate unmanaged/"dumb" infrastructure devices and alternate mesh paths along the route.
+- **Brand Identity & Logo Suite:** Bundled color and monochrome SVG icon marks and horizontal wordmarks for both light and dark modes in `assets/brand/`, an adaptive `prefers-color-scheme` `web/public/favicon.svg`, and a theme-aware `BrandLogo` component in `AppShell.tsx`.
