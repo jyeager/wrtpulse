@@ -79,10 +79,12 @@ type OverviewMetrics struct {
 	VLANTraffic      []TrafficBreakdownRow     `json:"vlan_traffic"`
 	SSIDTraffic      []TrafficBreakdownRow     `json:"ssid_traffic"`
 	WiredTraffic     TrafficBreakdownRow       `json:"wired_traffic"`
-	OnlineTotal      int                       `json:"online_total"`
-	OnlineWiFi       int                       `json:"online_wifi"`
-	OnlineWired      int                       `json:"online_wired"`
-	ClientSeries     []ClientCountPoint        `json:"client_series"`
+	OnlineTotal        int                       `json:"online_total"`
+	OnlineWiFi         int                       `json:"online_wifi"`
+	OnlineWired        int                       `json:"online_wired"`
+	ClientSeries       []ClientCountPoint        `json:"client_series"`
+	TopInboundDevices  []store.TopDeviceUsage    `json:"top_inbound_devices"`
+	TopOutboundDevices []store.TopDeviceUsage    `json:"top_outbound_devices"`
 }
 
 // NodeMetricsDetail is returned by GET /api/v1/metrics/nodes/{id}.
@@ -613,27 +615,38 @@ func (svc *Service) GetOverviewMetrics(ctx context.Context, rangeStr string) (Ov
 	}
 	sort.Slice(clientSeries, func(i, j int) bool { return clientSeries[i].TS.Before(clientSeries[j].TS) })
 
+	topInbound, _ := svc.store.QueryTopDeviceUsage(ctx, tier, since, "inbound", 8)
+	if topInbound == nil {
+		topInbound = []store.TopDeviceUsage{}
+	}
+	topOutbound, _ := svc.store.QueryTopDeviceUsage(ctx, tier, since, "outbound", 8)
+	if topOutbound == nil {
+		topOutbound = []store.TopDeviceUsage{}
+	}
+
 	return OverviewMetrics{
-		Range:            rangeStr,
-		Tier:             tier,
-		GeneratedAt:      now,
-		WANStatus:        wanStatus,
-		WANReachability:  reachability,
-		CurrentWANRXBps:  curWANRX,
-		CurrentWANTXBps:  curWANTX,
-		PeakWANRXBps:     peakWANRX,
-		PeakWANTXBps:     peakWANTX,
-		TotalWANRXBytes:  totalWANRX,
-		TotalWANTXBytes:  totalWANTX,
-		WANTrafficSeries: wanSeries,
-		WANLatency:       latSummaries,
-		VLANTraffic:      vlanRows,
-		SSIDTraffic:      ssidRows,
-		WiredTraffic:     wiredTotal,
-		OnlineTotal:      onlineTotal,
-		OnlineWiFi:       onlineWiFi,
-		OnlineWired:      onlineWired,
-		ClientSeries:     clientSeries,
+		Range:              rangeStr,
+		Tier:               tier,
+		GeneratedAt:        now,
+		WANStatus:          wanStatus,
+		WANReachability:    reachability,
+		CurrentWANRXBps:    curWANRX,
+		CurrentWANTXBps:    curWANTX,
+		PeakWANRXBps:       peakWANRX,
+		PeakWANTXBps:       peakWANTX,
+		TotalWANRXBytes:    totalWANRX,
+		TotalWANTXBytes:    totalWANTX,
+		WANTrafficSeries:   wanSeries,
+		WANLatency:         latSummaries,
+		VLANTraffic:        vlanRows,
+		SSIDTraffic:        ssidRows,
+		WiredTraffic:       wiredTotal,
+		OnlineTotal:        onlineTotal,
+		OnlineWiFi:         onlineWiFi,
+		OnlineWired:        onlineWired,
+		ClientSeries:       clientSeries,
+		TopInboundDevices:  topInbound,
+		TopOutboundDevices: topOutbound,
 	}, nil
 }
 

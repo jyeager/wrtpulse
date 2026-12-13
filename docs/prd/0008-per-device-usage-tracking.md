@@ -52,3 +52,4 @@ OpenWRT provides an official, lightweight Netlink bandwidth monitor package (`nl
 - [x] Admins can view `nlbwmon` status and trigger a confirmed one-click install onto the OpenWRT gateway via SSH (supporting both `opkg` and `apk`).
 - [x] Opening a device in **Devices** displays historical usage data across `Live | 1h | 6h | 12h | 24h | 7d | 30d`, appends live samples using the active method (`nlbwmon` when installed), and shows total bytes transferred + zoom controls.
 - [x] `device_traffic_metrics` is included in PRD 0006's optional `metrics_history` backup category and compacts/prunes automatically to keep SQLite size bounded.
+- [x] Overview dashboard displays side-by-side **Top Devices · Inbound (Download)** and **Top Devices · Outbound (Upload)** cards for the selected time range with proportional usage bars, peak rates, and one-click navigation directly into each device's inspection drawer (`/devices?device=<id>`).

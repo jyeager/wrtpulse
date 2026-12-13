@@ -161,6 +161,83 @@ func (s *Store) CountTrackedUsageDevices(ctx context.Context) int {
 	return n
 }
 
+// TopDeviceUsage summarizes total inbound/outbound usage for one logical device over a range.
+type TopDeviceUsage struct {
+	DeviceID       string  `json:"device_id"`
+	DisplayName    string  `json:"display_name"`
+	Status         string  `json:"status"`
+	Category       string  `json:"category"`
+	ConnectionType string  `json:"connection_type"`
+	VLANID         int     `json:"vlan_id"`
+	RXBytes        int64   `json:"rx_bytes"`
+	TXBytes        int64   `json:"tx_bytes"`
+	TotalBytes     int64   `json:"total_bytes"`
+	PeakRXBps      float64 `json:"peak_rx_bps"`
+	PeakTXBps      float64 `json:"peak_tx_bps"`
+	Source         string  `json:"source"`
+}
+
+// QueryTopDeviceUsage returns the top devices sorted by inbound ("rx") or outbound ("tx") bytes since the given timestamp.
+func (s *Store) QueryTopDeviceUsage(ctx context.Context, tier string, since time.Time, direction string, limit int) ([]TopDeviceUsage, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 8
+	}
+	orderCol := "SUM(m.rx_bytes)"
+	havingClause := "HAVING SUM(m.rx_bytes) > 0"
+	if direction == "outbound" || direction == "tx" {
+		orderCol = "SUM(m.tx_bytes)"
+		havingClause = "HAVING SUM(m.tx_bytes) > 0"
+	}
+
+	query := fmt.Sprintf(`
+SELECT
+	d.id,
+	COALESCE(
+		NULLIF(d.custom_name, ''),
+		(SELECT di.hostname FROM device_interfaces di WHERE di.device_id = d.id AND di.hostname != '' ORDER BY di.last_seen_at DESC LIMIT 1),
+		(SELECT di.mac FROM device_interfaces di WHERE di.device_id = d.id ORDER BY di.last_seen_at DESC LIMIT 1),
+		d.id
+	) AS display_name,
+	d.status,
+	d.category,
+	COALESCE((SELECT di.connection_type FROM device_interfaces di WHERE di.device_id = d.id ORDER BY di.last_seen_at DESC LIMIT 1), '') AS conn_type,
+	COALESCE((SELECT di.vlan_id FROM device_interfaces di WHERE di.device_id = d.id AND di.vlan_id > 0 ORDER BY di.last_seen_at DESC LIMIT 1), 0) AS vlan_id,
+	SUM(m.rx_bytes) AS rx_sum,
+	SUM(m.tx_bytes) AS tx_sum,
+	MAX(m.rx_bps) AS peak_rx,
+	MAX(m.tx_bps) AS peak_tx,
+	MAX(m.source) AS src
+FROM device_traffic_metrics m
+JOIN devices d ON d.id = m.device_id
+WHERE m.tier = ? AND m.bucket_ts >= ?
+GROUP BY d.id
+%s
+ORDER BY %s DESC
+LIMIT ?
+`, havingClause, orderCol)
+
+	rows, err := s.db.QueryContext(ctx, query, tier, since.UTC().Format(time.RFC3339), limit)
+	if err != nil {
+		return nil, fmt.Errorf("query top device usage (%s): %w", direction, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]TopDeviceUsage, 0, limit)
+	for rows.Next() {
+		var u TopDeviceUsage
+		if err := rows.Scan(
+			&u.DeviceID, &u.DisplayName, &u.Status, &u.Category,
+			&u.ConnectionType, &u.VLANID,
+			&u.RXBytes, &u.TXBytes, &u.PeakRXBps, &u.PeakTXBps, &u.Source,
+		); err != nil {
+			return nil, err
+		}
+		u.TotalBytes = u.RXBytes + u.TXBytes
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
 // CompactAndPruneDeviceTraffic rolls raw -> 5m -> 1h and prunes expired buckets (24h / 7d / 30d).
 func (s *Store) CompactAndPruneDeviceTraffic(ctx context.Context, now time.Time) error {
 	now = now.UTC()

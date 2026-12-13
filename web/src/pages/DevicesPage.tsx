@@ -112,7 +112,14 @@ export function DevicesPage() {
   const [toast, setToast] = useState<string | null>(null);
 
   const [selectedIDs, setSelectedIDs] = useState<string[]>([]);
-  const [detailDeviceID, setDetailDeviceID] = useState<string | null>(null);
+  const deviceParam = searchParams.get('device');
+  const [detailDeviceID, setDetailDeviceID] = useState<string | null>(deviceParam);
+
+  useEffect(() => {
+    if (deviceParam) {
+      setDetailDeviceID(deviceParam);
+    }
+  }, [deviceParam]);
 
   const updateParam = (key: string, value: string) => {
     const next = new URLSearchParams(searchParams);
@@ -721,7 +728,14 @@ export function DevicesPage() {
       <DeviceDetailDrawer
         deviceId={detailDeviceID}
         vlanColorMap={vlanColorMap}
-        onClose={() => setDetailDeviceID(null)}
+        onClose={() => {
+          setDetailDeviceID(null);
+          if (searchParams.has('device')) {
+            const next = new URLSearchParams(searchParams);
+            next.delete('device');
+            setSearchParams(next, { replace: true });
+          }
+        }}
         onChanged={() => {
           void loadDevices();
         }}

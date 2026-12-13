@@ -257,8 +257,13 @@ if command -v uci >/dev/null 2>&1 && uci -q get nlbwmon.@nlbwmon[0] >/dev/null 2
   for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12; do
     uci -q get nlbwmon.@nlbwmon[0].local_network 2>/dev/null | grep -q "$net" || uci add_list nlbwmon.@nlbwmon[0].local_network="$net"
   done
+  # Increase Netlink receive buffer (default 512 KB overflows with ENOBUFS on busy gateways).
+  uci set nlbwmon.@nlbwmon[0].netlink_buffer_size='2097152'
   uci commit nlbwmon
 fi
+sysctl -w net.core.rmem_max=4194304 >/dev/null 2>&1 || true
+mkdir -p /etc/sysctl.d
+grep -q '^net.core.rmem_max=' /etc/sysctl.d/99-wrtpulse.conf 2>/dev/null || echo 'net.core.rmem_max=4194304' >> /etc/sysctl.d/99-wrtpulse.conf
 /etc/init.d/nlbwmon enable
 /etc/init.d/nlbwmon restart || /etc/init.d/nlbwmon start
 sleep 1

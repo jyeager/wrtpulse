@@ -11,6 +11,7 @@ import {
   Divider,
   Grid2 as Grid,
   IconButton,
+  LinearProgress,
   List,
   ListItem,
   ListItemText,
@@ -850,6 +851,122 @@ export function OverviewPage() {
                     </CardContent>
                   </Card>
                 </Grid>
+              </>
+            );
+          })()}
+
+          {/* TOP DEVICES: INBOUND (DOWNLOAD) & OUTBOUND (UPLOAD) */}
+          {(() => {
+            const topInbound = metrics.top_inbound_devices ?? [];
+            const topOutbound = metrics.top_outbound_devices ?? [];
+            const maxIn = Math.max(1, ...topInbound.map((d) => d.rx_bytes));
+            const maxOut = Math.max(1, ...topOutbound.map((d) => d.tx_bytes));
+
+            const renderTopCard = (
+              title: string,
+              direction: 'inbound' | 'outbound',
+              rows: typeof topInbound,
+              maxVal: number,
+            ) => {
+              const isIn = direction === 'inbound';
+              const accentColor = isIn ? 'primary' : 'success';
+              return (
+                <Grid size={{ xs: 12, lg: 6 }}>
+                  <Card variant="outlined" sx={{ height: '100%' }}>
+                    <CardContent>
+                      <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                        <Typography variant="h6">
+                          {title} ({range})
+                        </Typography>
+                        <Button size="small" onClick={() => navigate('/devices')}>
+                          All Devices
+                        </Button>
+                      </Stack>
+                      {rows.length === 0 ? (
+                        <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>
+                          Collecting per-device usage samples (30s intervals)…
+                        </Typography>
+                      ) : (
+                        <TableContainer>
+                          <Table size="small">
+                            <TableHead>
+                              <TableRow>
+                                <TableCell>Device</TableCell>
+                                <TableCell align="right">{isIn ? 'Download' : 'Upload'}</TableCell>
+                                <TableCell align="right">Peak</TableCell>
+                              </TableRow>
+                            </TableHead>
+                            <TableBody>
+                              {rows.map((d) => {
+                                const bytes = isIn ? d.rx_bytes : d.tx_bytes;
+                                const peak = isIn ? d.peak_rx_bps : d.peak_tx_bps;
+                                const pct = Math.min(100, Math.round((bytes / maxVal) * 100));
+                                const vColor = d.vlan_id > 0 ? vlanColorMap.get(d.vlan_id) : undefined;
+                                return (
+                                  <TableRow
+                                    key={`${direction}-${d.device_id}`}
+                                    hover
+                                    onClick={() => navigate(`/devices?device=${encodeURIComponent(d.device_id)}`)}
+                                    sx={{ cursor: 'pointer' }}
+                                  >
+                                    <TableCell sx={{ width: '55%' }}>
+                                      <Stack spacing={0.5}>
+                                        <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
+                                          <Typography variant="body2" fontWeight={600} noWrap>
+                                            {d.display_name}
+                                          </Typography>
+                                          {d.connection_type && (
+                                            <Chip
+                                              size="small"
+                                              variant="outlined"
+                                              label={d.connection_type === 'wireless' ? 'Wi-Fi' : 'Wired'}
+                                              sx={{ height: 18, fontSize: 10 }}
+                                            />
+                                          )}
+                                          {d.vlan_id > 0 && (
+                                            <Chip
+                                              size="small"
+                                              variant="outlined"
+                                              label={`V${d.vlan_id}`}
+                                              sx={{
+                                                height: 18,
+                                                fontSize: 10,
+                                                ...(vColor ? { borderColor: vColor, color: vColor } : {}),
+                                              }}
+                                            />
+                                          )}
+                                        </Stack>
+                                        <LinearProgress
+                                          variant="determinate"
+                                          value={pct}
+                                          color={accentColor}
+                                          sx={{ height: 4, borderRadius: 2 }}
+                                        />
+                                      </Stack>
+                                    </TableCell>
+                                    <TableCell align="right" sx={{ whiteSpace: 'nowrap', fontWeight: 600 }}>
+                                      {formatBytes(bytes)}
+                                    </TableCell>
+                                    <TableCell align="right" sx={{ whiteSpace: 'nowrap', color: 'text.secondary' }}>
+                                      {formatBps(peak)}
+                                    </TableCell>
+                                  </TableRow>
+                                );
+                              })}
+                            </TableBody>
+                          </Table>
+                        </TableContainer>
+                      )}
+                    </CardContent>
+                  </Card>
+                </Grid>
+              );
+            };
+
+            return (
+              <>
+                {renderTopCard('Top Devices · Inbound', 'inbound', topInbound, maxIn)}
+                {renderTopCard('Top Devices · Outbound', 'outbound', topOutbound, maxOut)}
               </>
             );
           })()}

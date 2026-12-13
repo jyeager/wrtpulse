@@ -819,6 +819,21 @@ export interface ClientCountPoint {
   total: number;
 }
 
+export interface TopDeviceUsage {
+  device_id: string;
+  display_name: string;
+  status: string;
+  category: string;
+  connection_type: string;
+  vlan_id: number;
+  rx_bytes: number;
+  tx_bytes: number;
+  total_bytes: number;
+  peak_rx_bps: number;
+  peak_tx_bps: number;
+  source: string;
+}
+
 export interface OverviewMetrics {
   range: string;
   tier: string;
@@ -840,6 +855,8 @@ export interface OverviewMetrics {
   online_wifi: number;
   online_wired: number;
   client_series: ClientCountPoint[];
+  top_inbound_devices?: TopDeviceUsage[];
+  top_outbound_devices?: TopDeviceUsage[];
 }
 
 export interface NodeHealthPoint {
