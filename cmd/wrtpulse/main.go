@@ -27,6 +27,14 @@ import (
 )
 
 func main() {
+	if handled, err := runCLI(os.Args[1:]); handled {
+		if err != nil {
+			slog.Error("wrtpulse CLI failed", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	slog.SetDefault(logger)
 

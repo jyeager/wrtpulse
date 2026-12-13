@@ -1,40 +1,55 @@
 # wrtpulse
 
-OpenWRT network monitoring dashboard and alerting web application.
+Self-hosted OpenWRT network monitoring dashboard, topology visualizer, syslog explorer, and multi-channel alerting web application running in a **single Linux Docker container**.
 
-> **Status:** Early planning & scaffolding phase. Features, collection architecture, and implementation details are being defined iteratively via [PRDs](docs/prd/README.md).
+## Key Features
 
-## Overview
+- **Environment Discovery & 3-Level Topology (`PRD 0001`):** Auto-discovers OpenWRT nodes, DSA VLANs, DHCP servers/pools, wireless networks, and inter-node links (FDB/LLDP/mesh) with unmanaged/"dumb" infrastructure devices and drag-and-drop layout persistence.
+- **Connected Devices & WAN Path (`PRD 0002`):** Multi-MAC/IP device tracking, offline MAC OUI lookup, on-demand live traffic, and full device-to-WAN path highlighting (including intermediate unmanaged devices).
+- **System Metrics, Telemetry & External Connections Map (`PRD 0003`):** Unified synced 12h WAN Throughput & External Latency charts with `24h | 12h | 6h | 1h` zoom presets, per-node CPU/RAM/interface metrics, and an offline Natural Earth vector World Map with local `.mmdb` GeoIP.
+- **Syslog Explorer & Unified Alerting (`PRD 0004`):** Optional direct UDP/TCP listener + external Linux SSH log tailing, SQLite FTS5 search, query-to-rule builder, and Discord/Pushover/ntfy/Webhook notifications with provider-specific downloadable channel icons.
+- **Zero-Trust Auth & OpenWRT Reverse Proxy (`PRD 0005`):** OIDC & GitHub OAuth allowlists, internal-only Argon2id Break-Glass Admin, Kiosk mode, and guided OpenWRT `nginx-ssl` + Let's Encrypt + DDNS deployment.
+- **Isolated Docker Secret Keys & Portable Backup/Restore (`PRD 0006`):** Master AES-256-GCM key isolated from SQLite via Docker secrets, encrypted portable `.wrtpulse-backup.enc` export, and dry-run cross-key host migration.
+- **Turnkey Linux Installer & GitHub Updater (`PRD 0007`):** Restore-first Docker installer, `systemd` boot auto-start, and one-command GitHub updates with pre-update snapshots and automatic rollback.
 
-`wrtpulse` is a lightweight, self-hosted monitoring website and alerting service for OpenWRT routers. It is designed to run in a **single Docker container on Linux**, serving a React/TypeScript web dashboard from a Go backend with a mounted host volume for configuration and persistent data.
+## Quick Install (Linux Docker)
 
-## Planned Tech Stack
+Clone the repository (or download `deploy/install.sh` directly) and run the interactive installer:
 
-- **Deployment:** Single Docker container on Linux (Docker / Docker Compose, mounted volume for data & config)
-- **Backend:** Go (HTTP server serving the web UI, REST/WebSocket API, OpenWRT collector, storage, and alerting engine)
-- **Frontend:** React + TypeScript web dashboard
-
-## Repository Structure
-
-```text
-wrtpulse/
-├── AGENTS.md           # Instructions & guardrails for AI coding agents
-├── cmd/wrtpulse/       # Go web server entrypoint
-├── internal/           # Private Go packages (collectors, storage, alerting, API, config)
-├── web/                # React + TypeScript web dashboard
-├── deploy/             # Dockerfile, docker-compose.yml, and Linux deployment configs
-├── docs/
-│   ├── architecture.md # High-level living architecture plan
-│   └── prd/            # Product Requirements Documents (PRDs)
-├── LICENSE             # MIT License
-└── README.md
+```bash
+git clone https://github.com/jyeager/wrtpulse.git /opt/wrtpulse
+cd /opt/wrtpulse
+./deploy/install.sh
 ```
 
-## Documentation & Workflow
+The installer will:
+1. Check `git`, `docker`, and `docker compose` (offering to install Docker Engine if absent).
+2. **Ask for an optional restore file first** (`.wrtpulse-backup.enc` or `.db` snapshot) and automatically skip setup prompts already answered by your backup.
+3. Ask for or generate a 256-bit **Master Encryption Key** stored as an isolated Docker secret (`deploy/secrets/wrtpulse_master_key`, mode `0600`).
+4. Configure host port, timezone, and optional syslog/proxy settings in `deploy/.env`.
+5. Restore any provided backup before starting the web server, build & start the container, verify `/api/v1/health`, and optionally install & enable `wrtpulse.service` (`systemd`) to **start automatically on machine boot**.
 
-- **[Architecture Plan](docs/architecture.md):** High-level system structure and open design decisions.
-- **[PRDs](docs/prd/README.md):** Feature specifications and design proposals driving implementation.
+## Updating from GitHub
+
+Run the updater anytime on your Linux host:
+
+```bash
+wrtpulse-update
+# or directly:
+/opt/wrtpulse/deploy/update.sh
+```
+
+The updater automatically:
+1. Fetches the latest commits from GitHub (`main` by default, or pass `--ref <tag|branch>`).
+2. Creates a pre-update SQLite safety snapshot (`VACUUM INTO`) in `/data/backups/`.
+3. Rebuilds and restarts the container without touching `/data` or your Docker secret key.
+4. Verifies `/api/v1/health` — and **automatically rolls back** to the previous commit if anything fails.
+
+## Documentation
+
+- **[Architecture Plan](docs/architecture.md)**
+- **[PRDs (`0001`–`0007`)](docs/prd/README.md)**
 
 ## License
 
-This project is licensed under the [MIT License](LICENSE).
+MIT License — see [LICENSE](LICENSE).

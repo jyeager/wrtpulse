@@ -15,7 +15,12 @@ COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 COPY web/embed.go ./web/embed.go
 COPY --from=web-builder /src/web/dist ./web/dist
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/wrtpulse ./cmd/wrtpulse
+ARG WRTPULSE_VERSION=dev
+ARG WRTPULSE_COMMIT=unknown
+ARG WRTPULSE_BUILD_TIME=unknown
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \
+    -ldflags="-s -w -X github.com/jyeager/wrtpulse/internal/version.Version=${WRTPULSE_VERSION} -X github.com/jyeager/wrtpulse/internal/version.Commit=${WRTPULSE_COMMIT} -X github.com/jyeager/wrtpulse/internal/version.BuildTime=${WRTPULSE_BUILD_TIME}" \
+    -o /out/wrtpulse ./cmd/wrtpulse
 
 # Stage 3: Minimal Linux runtime container
 FROM alpine:3.21

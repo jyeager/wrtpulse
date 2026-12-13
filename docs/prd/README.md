@@ -31,6 +31,7 @@ Copy [`TEMPLATE.md`](TEMPLATE.md) when starting a new PRD.
 | `0004` | [Syslog Ingestion, Log Explorer & Unified Multi-Channel Alerting (Epic)](0004-syslog-ingestion-and-alerting.md) | Implemented |
 | `0005` | [Authentication, External Access & OpenWRT Reverse Proxy Deployment (Epic)](0005-auth-and-reverse-proxy.md) | Implemented |
 | `0006` | [Secret Key Isolation, Portable Backup/Export & Seamless Host Migration (Epic)](0006-backup-export-and-restore.md) | Implemented |
+| `0007` | [Linux Docker Installer, Boot Auto-Start & GitHub Updater (Epic)](0007-linux-installer-and-github-updater.md) | Implemented |
 
 ## Recommended Implementation Order
 
@@ -42,4 +43,5 @@ To avoid retrofitting auth/zone middleware across dozens of routes while respect
 4. **Phase 4 — PRD 0002 (Connected Devices & WAN Path):** Multi-MAC/IP devices, bundled & updatable offline MAC manufacturer DB, 5-minute sync + activity hooks, age-based archiving, multi-criteria search, on-demand live traffic, and on-demand WAN path highlighting.
 5. **Phase 5 — PRD 0003 (System & Node Metrics + External Connections Map):** 30s batched polling, multi-target WAN latency (`1.1.1.1`/`8.8.8.8`), tiered SQLite retention, per-node metrics, and on-demand External Connections List + minimal offline World Map (`.mmdb` GeoIP + 2-minute gray fade).
 6. **Phase 6 — PRD 0004 (Syslog Ingestion & Unified Alerting):** Direct UDP/TCP listener (off by default), external per-node SSH log tailing, SQLite FTS5 Log Explorer + Warnings/Errors surfacing, query-to-rule builder, and Discord/Pushover/ntfy/Webhook alerting (wiring PRD 0005 cert/DDNS alerts into the unified alert bus).
-7. **Phase 7 — PRD 0006 (Secret Key Isolation, Backup/Export & Host Migration):** Docker secret master key separation + interactive installer + Admin key backup retrieval (M1 Implemented), followed by encrypted portable config/topology/inventory export, dry-run inspection, cross-key re-encryption restore, and atomic hot-reload for seamless device migration.
+7. **Phase 7 — PRD 0006 (Secret Key Isolation, Backup/Export & Host Migration):** Docker secret master key separation + interactive installer + Admin key backup retrieval, encrypted portable config/topology/inventory export, dry-run inspection, cross-key re-encryption restore, and atomic hot-reload for seamless device migration.
+8. **Phase 8 — PRD 0007 (Linux Docker Installer, Boot Auto-Start & GitHub Updater):** Headless `wrtpulse backup` CLI, complete Linux Docker installer with encryption key + optional backup restore + `systemd` start-on-boot setup, GitHub pull updater with pre-update snapshots and health-checked rollback, and in-app version/update checker.

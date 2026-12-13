@@ -1,0 +1,7 @@
+# Optional Docker Compose override to expose the direct UDP/TCP syslog listener (PRD 0004).
+# Usage: docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.syslog.yml up -d
+services:
+  wrtpulse:
+    ports:
+      - "${WRTPULSE_SYSLOG_HOST_PORT:-514}:${WRTPULSE_SYSLOG_CONTAINER_PORT:-5514}/udp"
+      - "${WRTPULSE_SYSLOG_HOST_PORT:-514}:${WRTPULSE_SYSLOG_CONTAINER_PORT:-5514}/tcp"

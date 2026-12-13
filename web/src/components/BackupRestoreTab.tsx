@@ -36,8 +36,17 @@ import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
+import SystemUpdateAltOutlinedIcon from '@mui/icons-material/SystemUpdateAltOutlined';
+import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined';
 
-import { api, BackupCategory, BackupInspectResult, BackupRestoreResult } from '../api/client';
+import {
+  api,
+  BackupCategory,
+  BackupInspectResult,
+  BackupRestoreResult,
+  GitHubUpdateCheck,
+  SystemVersionInfo,
+} from '../api/client';
 import { EncryptionKeyCard } from './EncryptionKeyCard';
 
 interface BackupRestoreTabProps {
@@ -81,6 +90,12 @@ export function BackupRestoreTab({ onToast, onRestored }: BackupRestoreTabProps)
   const [restoring, setRestoring] = useState(false);
   const [restoreResult, setRestoreResult] = useState<BackupRestoreResult | null>(null);
 
+  // Version & GitHub Update Check state
+  const [versionInfo, setVersionInfo] = useState<SystemVersionInfo | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateResult, setUpdateResult] = useState<GitHubUpdateCheck | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+
   useEffect(() => {
     void api
       .listBackupCategories()
@@ -89,7 +104,21 @@ export function BackupRestoreTab({ onToast, onRestored }: BackupRestoreTabProps)
         setSelectedExportCats(res.categories.filter((c) => c.default_include).map((c) => c.id));
       })
       .catch((err) => setExportError(err instanceof Error ? err.message : 'Failed to load backup categories'));
+    void api.getSystemVersion().then(setVersionInfo).catch(() => {});
   }, []);
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    setUpdateError(null);
+    try {
+      const res = await api.checkSystemUpdate();
+      setUpdateResult(res);
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : 'Failed to check GitHub for updates');
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   const toggleExportCat = (id: string) => {
     setSelectedExportCats((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -476,6 +505,78 @@ export function BackupRestoreTab({ onToast, onRestored }: BackupRestoreTabProps)
                 </Box>
               </Stack>
             )}
+          </Stack>
+        </CardContent>
+      </Card>
+
+      {/* VERSION & GITHUB UPDATES */}
+      <Card variant="outlined">
+        <CardContent>
+          <Stack spacing={1.5}>
+            <Stack
+              direction={{ xs: 'column', sm: 'row' }}
+              justifyContent="space-between"
+              alignItems={{ xs: 'flex-start', sm: 'center' }}
+              spacing={1}
+            >
+              <Stack direction="row" spacing={1} alignItems="center">
+                <SystemUpdateAltOutlinedIcon color="primary" />
+                <Typography variant="h6">Version &amp; GitHub Updates</Typography>
+              </Stack>
+              <Button
+                size="small"
+                variant="outlined"
+                startIcon={<SystemUpdateAltOutlinedIcon />}
+                disabled={checkingUpdate}
+                onClick={() => void handleCheckUpdate()}
+              >
+                {checkingUpdate ? 'Checking GitHub…' : 'Check GitHub for Updates'}
+              </Button>
+            </Stack>
+
+            {versionInfo && (
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                <Chip size="small" variant="outlined" label={`Version: ${versionInfo.version}`} />
+                <Chip size="small" variant="outlined" label={`Commit: ${versionInfo.commit}`} />
+                {versionInfo.build_time !== 'unknown' && (
+                  <Chip size="small" variant="outlined" label={`Built: ${versionInfo.build_time}`} />
+                )}
+              </Stack>
+            )}
+
+            {updateError && <Alert severity="error">{updateError}</Alert>}
+
+            {updateResult && (
+              <Alert severity={updateResult.update_available ? 'info' : 'success'}>
+                {updateResult.update_available ? (
+                  <>
+                    <strong>Update available on GitHub:</strong> <code>{updateResult.latest_commit}</code> —{' '}
+                    {updateResult.latest_message}
+                  </>
+                ) : (
+                  <>
+                    <strong>Up to date</strong> at commit <code>{updateResult.latest_commit}</code>.
+                  </>
+                )}
+              </Alert>
+            )}
+
+            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+              <Typography variant="caption" color="text.secondary">
+                To update on your Linux host (with automatic pre-update snapshot &amp; rollback):{' '}
+                <code>wrtpulse-update</code> or <code>./deploy/update.sh</code>
+              </Typography>
+              <Button
+                size="small"
+                startIcon={<ContentCopyOutlinedIcon />}
+                onClick={() => {
+                  void navigator.clipboard?.writeText('wrtpulse-update');
+                  onToast?.('Copied update command to clipboard');
+                }}
+              >
+                Copy Command
+              </Button>
+            </Stack>
           </Stack>
         </CardContent>
       </Card>

@@ -130,6 +130,10 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("POST /api/v1/backup/inspect", s.policy.RequireAdmin(http.HandlerFunc(s.handleInspectBackup)))
 	s.mux.Handle("POST /api/v1/backup/restore", s.policy.RequireAdmin(http.HandlerFunc(s.handleRestoreBackup)))
 
+	// System Version & Opt-In GitHub Update Check (PRD 0007).
+	s.mux.Handle("GET /api/v1/system/version", s.policy.RequireRead(http.HandlerFunc(s.handleSystemVersion)))
+	s.mux.Handle("POST /api/v1/system/check-update", s.policy.RequireAdmin(http.HandlerFunc(s.handleCheckGitHubUpdate)))
+
 	// OpenWRT Reverse Proxy, TLS ACME & DDNS endpoints (strictly RequireAdmin).
 	s.mux.Handle("GET /api/v1/reverse-proxy/config", s.policy.RequireAdmin(http.HandlerFunc(s.handleGetReverseProxyConfig)))
 	s.mux.Handle("PUT /api/v1/reverse-proxy/config", s.policy.RequireAdmin(http.HandlerFunc(s.handleUpdateReverseProxyConfig)))

@@ -422,6 +422,24 @@ export interface BackupRestoreResult {
   auth_configured: boolean;
 }
 
+export interface SystemVersionInfo {
+  version: string;
+  commit: string;
+  build_time: string;
+  repo_url: string;
+}
+
+export interface GitHubUpdateCheck {
+  current_version: string;
+  current_commit: string;
+  latest_commit: string;
+  latest_message: string;
+  latest_date: string;
+  latest_url: string;
+  update_available: boolean;
+  update_command: string;
+}
+
 export interface AuthAuditEntry {
   id: string;
   ts: string;
@@ -1110,6 +1128,8 @@ export const api = {
     }
     return body as BackupRestoreResult;
   },
+  getSystemVersion: () => request<SystemVersionInfo>('/api/v1/system/version'),
+  checkSystemUpdate: () => request<GitHubUpdateCheck>('/api/v1/system/check-update', { method: 'POST' }),
 
   getReverseProxyConfig: () => request<ReverseProxyConfig>('/api/v1/reverse-proxy/config'),
   updateReverseProxyConfig: (input: ReverseProxyConfigUpdate) =>

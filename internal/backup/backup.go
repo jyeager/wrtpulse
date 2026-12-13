@@ -204,19 +204,32 @@ type CategoryPreview struct {
 	TableCounts map[string]int `json:"table_counts"`
 }
 
+// DetectedRestoreSettings summarizes key host/deployment settings already present in a backup
+// so the interactive installer can automatically skip questions already answered by the archive.
+type DetectedRestoreSettings struct {
+	HasAuthSettings       bool   `json:"has_auth_settings"`
+	AuthConfigured        bool   `json:"auth_configured"`
+	TrustedProxies        string `json:"trusted_proxies,omitempty"`
+	HasSyslogSettings     bool   `json:"has_syslog_settings"`
+	SyslogListenerEnabled bool   `json:"syslog_listener_enabled"`
+	SyslogListenerPort    int    `json:"syslog_listener_port,omitempty"`
+	NodeCount             int    `json:"node_count"`
+}
+
 // InspectResult is returned by InspectArchive without modifying the database.
 type InspectResult struct {
-	FormatVersion        int               `json:"format_version"`
-	SchemaVersion        int               `json:"schema_version"`
-	CurrentSchemaVersion int               `json:"current_schema_version"`
-	Compatible           bool              `json:"compatible"`
-	CreatedAt            string            `json:"created_at"`
-	KeyMode              string            `json:"key_mode"`
-	SourceKeyFingerprint string            `json:"source_key_fingerprint"`
-	SameMasterKey        bool              `json:"same_master_key"`
-	Redacted             bool              `json:"redacted"`
-	Categories           []CategoryPreview `json:"categories"`
-	Warnings             []string          `json:"warnings"`
+	FormatVersion        int                     `json:"format_version"`
+	SchemaVersion        int                     `json:"schema_version"`
+	CurrentSchemaVersion int                     `json:"current_schema_version"`
+	Compatible           bool                    `json:"compatible"`
+	CreatedAt            string                  `json:"created_at"`
+	KeyMode              string                  `json:"key_mode"`
+	SourceKeyFingerprint string                  `json:"source_key_fingerprint"`
+	SameMasterKey        bool                    `json:"same_master_key"`
+	Redacted             bool                    `json:"redacted"`
+	Categories           []CategoryPreview       `json:"categories"`
+	Warnings             []string                `json:"warnings"`
+	DetectedSettings     DetectedRestoreSettings `json:"detected_settings"`
 }
 
 // RestoreOptions controls how an uploaded archive is decrypted and applied.
@@ -530,6 +543,8 @@ func InspectArchive(ctx context.Context, st *store.Store, archiveBytes []byte, p
 		warnings = append(warnings, "Backup was created with a different master key — all credentials and secrets will be automatically re-encrypted under this host's active master key during restore.")
 	}
 
+	detected := extractDetectedSettings(payload.Tables)
+
 	return InspectResult{
 		FormatVersion:        env.FormatVersion,
 		SchemaVersion:        env.SchemaVersion,
@@ -542,7 +557,63 @@ func InspectArchive(ctx context.Context, st *store.Store, archiveBytes []byte, p
 		Redacted:             env.Redacted || payload.Redacted,
 		Categories:           previews,
 		Warnings:             warnings,
+		DetectedSettings:     detected,
 	}, nil
+}
+
+func extractDetectedSettings(tables map[string][]map[string]any) DetectedRestoreSettings {
+	var d DetectedRestoreSettings
+	d.NodeCount = len(tables["nodes"])
+
+	if rows := tables["auth_settings"]; len(rows) > 0 {
+		d.HasAuthSettings = true
+		row := rows[0]
+		if v, ok := row["auth_configured"]; ok {
+			d.AuthConfigured = toBool(v)
+		}
+		if v, ok := row["trusted_proxies"].(string); ok {
+			d.TrustedProxies = strings.TrimSpace(v)
+		}
+	}
+	if rows := tables["syslog_settings"]; len(rows) > 0 {
+		d.HasSyslogSettings = true
+		row := rows[0]
+		if v, ok := row["listener_enabled"]; ok {
+			d.SyslogListenerEnabled = toBool(v)
+		}
+		if v, ok := row["listener_port"]; ok {
+			d.SyslogListenerPort = toInt(v)
+		}
+	}
+	return d
+}
+
+func toBool(v any) bool {
+	switch x := v.(type) {
+	case bool:
+		return x
+	case float64:
+		return x != 0
+	case int64:
+		return x != 0
+	case int:
+		return x != 0
+	default:
+		return false
+	}
+}
+
+func toInt(v any) int {
+	switch x := v.(type) {
+	case float64:
+		return int(x)
+	case int64:
+		return int(x)
+	case int:
+		return x
+	default:
+		return 0
+	}
 }
 
 // RestoreArchive decrypts, validates, takes an automatic pre-restore safety snapshot, and atomically

@@ -36,6 +36,7 @@ pnpm-debug.log*
 .env
 .env.local
 .env.*.local
+deploy/.env
 deploy/secrets/
 
 # OS & Editor files

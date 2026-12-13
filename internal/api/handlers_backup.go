@@ -12,6 +12,7 @@ import (
 
 	"github.com/jyeager/wrtpulse/internal/auth"
 	"github.com/jyeager/wrtpulse/internal/backup"
+	"github.com/jyeager/wrtpulse/internal/version"
 )
 
 func (s *Server) handleListBackupCategories(w http.ResponseWriter, r *http.Request) {
@@ -196,4 +197,65 @@ func (s *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 	)
 
 	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleSystemVersion(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, version.Info())
+}
+
+func (s *Server) handleCheckGitHubUpdate(w http.ResponseWriter, r *http.Request) {
+	info := version.Info()
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, "https://api.github.com/repos/jyeager/wrtpulse/commits/main", nil)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "wrtpulse/"+info.Version)
+
+	client := &http.Client{Timeout: 8 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "failed to reach GitHub: "+err.Error())
+		return
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		writeError(w, http.StatusBadGateway, fmt.Sprintf("GitHub API returned status %d", resp.StatusCode))
+		return
+	}
+
+	var gh struct {
+		SHA     string `json:"sha"`
+		HTMLURL string `json:"html_url"`
+		Commit  struct {
+			Message string `json:"message"`
+			Author  struct {
+				Date string `json:"date"`
+			} `json:"author"`
+		} `json:"commit"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 256*1024)).Decode(&gh); err != nil {
+		writeError(w, http.StatusBadGateway, "parse GitHub response: "+err.Error())
+		return
+	}
+
+	latestShort := gh.SHA
+	if len(latestShort) > 7 {
+		latestShort = latestShort[:7]
+	}
+	firstLine := strings.SplitN(strings.TrimSpace(gh.Commit.Message), "\n", 2)[0]
+	curCommit := strings.TrimSpace(info.Commit)
+	upToDate := curCommit != "" && curCommit != "unknown" && (strings.HasPrefix(gh.SHA, curCommit) || strings.HasPrefix(curCommit, latestShort))
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"current_version":  info.Version,
+		"current_commit":   info.Commit,
+		"latest_commit":    latestShort,
+		"latest_message":   firstLine,
+		"latest_date":      gh.Commit.Author.Date,
+		"latest_url":       gh.HTMLURL,
+		"update_available": !upToDate,
+		"update_command":   "wrtpulse-update",
+	})
 }
