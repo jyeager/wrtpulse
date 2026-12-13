@@ -440,6 +440,18 @@ export interface GitHubUpdateCheck {
   update_command: string;
 }
 
+export interface SystemUpdateStatus {
+  state: 'idle' | 'queued' | 'fetching' | 'snapshotting' | 'rebuilding' | 'verifying' | 'completed' | 'rolled_back' | 'error' | string;
+  message?: string;
+  target_ref?: string;
+  requested_by?: string;
+  updated_at?: string;
+  from_commit?: string;
+  to_commit?: string;
+  watcher_active: boolean;
+  pending_request: boolean;
+}
+
 export interface AuthAuditEntry {
   id: string;
   ts: string;
@@ -1130,6 +1142,12 @@ export const api = {
   },
   getSystemVersion: () => request<SystemVersionInfo>('/api/v1/system/version'),
   checkSystemUpdate: () => request<GitHubUpdateCheck>('/api/v1/system/check-update', { method: 'POST' }),
+  getUpdateStatus: () => request<SystemUpdateStatus>('/api/v1/system/update-status'),
+  triggerSystemUpdate: (ref = 'main') =>
+    request<SystemUpdateStatus>('/api/v1/system/trigger-update', {
+      method: 'POST',
+      body: JSON.stringify({ confirm: true, ref }),
+    }),
 
   getReverseProxyConfig: () => request<ReverseProxyConfig>('/api/v1/reverse-proxy/config'),
   updateReverseProxyConfig: (input: ReverseProxyConfigUpdate) =>

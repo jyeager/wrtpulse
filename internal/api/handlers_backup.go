@@ -259,3 +259,119 @@ func (s *Server) handleCheckGitHubUpdate(w http.ResponseWriter, r *http.Request)
 		"update_command":   "wrtpulse-update",
 	})
 }
+
+type updateStatusPayload struct {
+	State          string `json:"state"` // idle | queued | fetching | snapshotting | rebuilding | verifying | completed | rolled_back | error
+	Message        string `json:"message,omitempty"`
+	TargetRef      string `json:"target_ref,omitempty"`
+	RequestedBy    string `json:"requested_by,omitempty"`
+	UpdatedAt      string `json:"updated_at,omitempty"`
+	FromCommit     string `json:"from_commit,omitempty"`
+	ToCommit       string `json:"to_commit,omitempty"`
+	WatcherActive  bool   `json:"watcher_active"`
+	PendingRequest bool   `json:"pending_request"`
+}
+
+func (s *Server) readUpdateStatus() updateStatusPayload {
+	out := updateStatusPayload{State: "idle"}
+	if s.dataDir == "" {
+		return out
+	}
+	if _, err := os.Stat(filepath.Join(s.dataDir, ".updater-watcher-active")); err == nil {
+		out.WatcherActive = true
+	}
+	if _, err := os.Stat(filepath.Join(s.dataDir, ".update-request.json")); err == nil {
+		out.PendingRequest = true
+	}
+	raw, err := os.ReadFile(filepath.Join(s.dataDir, ".update-status.json"))
+	if err == nil && len(raw) > 0 {
+		_ = json.Unmarshal(raw, &out)
+		// Re-apply live filesystem checks after unmarshal.
+		if _, err := os.Stat(filepath.Join(s.dataDir, ".updater-watcher-active")); err == nil {
+			out.WatcherActive = true
+		}
+		if _, err := os.Stat(filepath.Join(s.dataDir, ".update-request.json")); err == nil {
+			out.PendingRequest = true
+		}
+	}
+	return out
+}
+
+func (s *Server) handleGetUpdateStatus(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, s.readUpdateStatus())
+}
+
+func (s *Server) handleTriggerUpdate(w http.ResponseWriter, r *http.Request) {
+	if s.dataDir == "" {
+		writeError(w, http.StatusInternalServerError, "data directory is not configured")
+		return
+	}
+	var body struct {
+		Confirm bool   `json:"confirm"`
+		Ref     string `json:"ref"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+		return
+	}
+	if !body.Confirm {
+		writeError(w, http.StatusBadRequest, "trigger-update requires confirm=true")
+		return
+	}
+	targetRef := strings.TrimSpace(body.Ref)
+	if targetRef == "" {
+		targetRef = "main"
+	}
+	// Reject shell metacharacters in ref.
+	for _, ch := range targetRef {
+		if !((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '-' || ch == '_' || ch == '/') {
+			writeError(w, http.StatusBadRequest, "invalid git ref characters")
+			return
+		}
+	}
+
+	rc := auth.FromContext(r.Context())
+	now := time.Now().UTC().Format(time.RFC3339)
+	info := version.Info()
+
+	status := updateStatusPayload{
+		State:          "queued",
+		Message:        "Update queued — waiting for host wrtpulse-updater service to begin…",
+		TargetRef:      targetRef,
+		RequestedBy:    rc.UserEmail,
+		UpdatedAt:      now,
+		FromCommit:     info.Commit,
+		WatcherActive:  s.readUpdateStatus().WatcherActive,
+		PendingRequest: true,
+	}
+	statusBytes, _ := json.MarshalIndent(status, "", "  ")
+	if err := os.WriteFile(filepath.Join(s.dataDir, ".update-status.json"), statusBytes, 0o600); err != nil {
+		writeError(w, http.StatusInternalServerError, "write update status: "+err.Error())
+		return
+	}
+
+	reqPayload := map[string]any{
+		"requested_at": now,
+		"requested_by": rc.UserEmail,
+		"target_ref":   targetRef,
+		"from_commit":  info.Commit,
+	}
+	reqBytes, _ := json.MarshalIndent(reqPayload, "", "  ")
+	if err := os.WriteFile(filepath.Join(s.dataDir, ".update-request.json"), reqBytes, 0o600); err != nil {
+		writeError(w, http.StatusInternalServerError, "write update request: "+err.Error())
+		return
+	}
+
+	_ = s.store.RecordAuditEvent(
+		r.Context(),
+		"system_update_triggered",
+		rc.ClientIP.String(),
+		string(rc.Zone),
+		rc.UserEmail,
+		fmt.Sprintf("target_ref=%s from_commit=%s watcher_active=%v", targetRef, info.Commit, status.WatcherActive),
+	)
+
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusAccepted, status)
+}

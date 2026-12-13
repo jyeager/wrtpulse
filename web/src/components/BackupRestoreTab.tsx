@@ -15,6 +15,7 @@ import {
   FormControlLabel,
   IconButton,
   InputAdornment,
+  LinearProgress,
   Radio,
   RadioGroup,
   Stack,
@@ -45,6 +46,7 @@ import {
   BackupInspectResult,
   BackupRestoreResult,
   GitHubUpdateCheck,
+  SystemUpdateStatus,
   SystemVersionInfo,
 } from '../api/client';
 import { EncryptionKeyCard } from './EncryptionKeyCard';
@@ -95,6 +97,14 @@ export function BackupRestoreTab({ onToast, onRestored }: BackupRestoreTabProps)
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateResult, setUpdateResult] = useState<GitHubUpdateCheck | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<SystemUpdateStatus | null>(null);
+  const [updateConfirmOpen, setUpdateConfirmOpen] = useState(false);
+  const [triggeringUpdate, setTriggeringUpdate] = useState(false);
+
+  const isUpdateInProgress = Boolean(
+    updateStatus &&
+      ['queued', 'fetching', 'snapshotting', 'rebuilding', 'verifying'].includes(updateStatus.state),
+  );
 
   useEffect(() => {
     void api
@@ -105,18 +115,62 @@ export function BackupRestoreTab({ onToast, onRestored }: BackupRestoreTabProps)
       })
       .catch((err) => setExportError(err instanceof Error ? err.message : 'Failed to load backup categories'));
     void api.getSystemVersion().then(setVersionInfo).catch(() => {});
+    void api.getUpdateStatus().then(setUpdateStatus).catch(() => {});
   }, []);
+
+  // Poll update status every 2s while an update is queued or running; refresh once completed.
+  useEffect(() => {
+    if (!isUpdateInProgress) return;
+    const timer = window.setInterval(() => {
+      void api
+        .getUpdateStatus()
+        .then((st) => {
+          setUpdateStatus(st);
+          if (st.state === 'completed') {
+            void api.getSystemVersion().then(setVersionInfo).catch(() => {});
+            onToast?.(st.message || 'wrtpulse updated successfully — refreshing…');
+            window.setTimeout(() => window.location.reload(), 1500);
+          }
+        })
+        .catch(() => {
+          // Container is likely restarting during rebuild; keep polling until it comes back.
+          setUpdateStatus((prev) =>
+            prev
+              ? { ...prev, state: 'rebuilding', message: 'Restarting wrtpulse container — waiting for health check…' }
+              : prev,
+          );
+        });
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [isUpdateInProgress, onToast]);
 
   const handleCheckUpdate = async () => {
     setCheckingUpdate(true);
     setUpdateError(null);
     try {
-      const res = await api.checkSystemUpdate();
+      const [res, st] = await Promise.all([api.checkSystemUpdate(), api.getUpdateStatus().catch(() => null)]);
       setUpdateResult(res);
+      if (st) setUpdateStatus(st);
     } catch (err) {
       setUpdateError(err instanceof Error ? err.message : 'Failed to check GitHub for updates');
     } finally {
       setCheckingUpdate(false);
+    }
+  };
+
+  const handleTriggerUpdate = async () => {
+    setTriggeringUpdate(true);
+    setUpdateError(null);
+    try {
+      const st = await api.triggerSystemUpdate('main');
+      setUpdateStatus(st);
+      setUpdateConfirmOpen(false);
+      onToast?.('Update queued on host');
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : 'Failed to trigger update');
+      setUpdateConfirmOpen(false);
+    } finally {
+      setTriggeringUpdate(false);
     }
   };
 
@@ -523,15 +577,27 @@ export function BackupRestoreTab({ onToast, onRestored }: BackupRestoreTabProps)
                 <SystemUpdateAltOutlinedIcon color="primary" />
                 <Typography variant="h6">Version &amp; GitHub Updates</Typography>
               </Stack>
-              <Button
-                size="small"
-                variant="outlined"
-                startIcon={<SystemUpdateAltOutlinedIcon />}
-                disabled={checkingUpdate}
-                onClick={() => void handleCheckUpdate()}
-              >
-                {checkingUpdate ? 'Checking GitHub…' : 'Check GitHub for Updates'}
-              </Button>
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<SystemUpdateAltOutlinedIcon />}
+                  disabled={checkingUpdate || isUpdateInProgress}
+                  onClick={() => void handleCheckUpdate()}
+                >
+                  {checkingUpdate ? 'Checking GitHub…' : 'Check for Updates'}
+                </Button>
+                <Button
+                  size="small"
+                  variant="contained"
+                  color={updateResult?.update_available ? 'primary' : 'inherit'}
+                  startIcon={<SystemUpdateAltOutlinedIcon />}
+                  disabled={isUpdateInProgress || triggeringUpdate}
+                  onClick={() => setUpdateConfirmOpen(true)}
+                >
+                  {isUpdateInProgress ? 'Updating…' : 'Update Now'}
+                </Button>
+              </Stack>
             </Stack>
 
             {versionInfo && (
@@ -541,10 +607,48 @@ export function BackupRestoreTab({ onToast, onRestored }: BackupRestoreTabProps)
                 {versionInfo.build_time !== 'unknown' && (
                   <Chip size="small" variant="outlined" label={`Built: ${versionInfo.build_time}`} />
                 )}
+                {updateStatus && (
+                  <Chip
+                    size="small"
+                    color={updateStatus.watcher_active ? 'success' : 'default'}
+                    variant={updateStatus.watcher_active ? 'filled' : 'outlined'}
+                    label={
+                      updateStatus.watcher_active
+                        ? 'One-Click Host Updater: Ready'
+                        : 'One-Click Host Updater: Not Installed'
+                    }
+                  />
+                )}
               </Stack>
             )}
 
             {updateError && <Alert severity="error">{updateError}</Alert>}
+
+            {isUpdateInProgress && updateStatus && (
+              <Stack spacing={1}>
+                <LinearProgress />
+                <Alert severity="info">
+                  <strong>Update in progress ({updateStatus.state}):</strong>{' '}
+                  {updateStatus.message || 'Running host update workflow…'}
+                  {!updateStatus.watcher_active && (
+                    <>
+                      {' '}
+                      <em>
+                        (Host systemd watcher not detected — run <code>wrtpulse-update</code> on the host, or enable
+                        start-on-boot via <code>./deploy/install.sh</code> to activate one-click UI updates.)
+                      </em>
+                    </>
+                  )}
+                </Alert>
+              </Stack>
+            )}
+
+            {updateStatus && !isUpdateInProgress && updateStatus.state === 'completed' && updateStatus.message && (
+              <Alert severity="success">{updateStatus.message}</Alert>
+            )}
+            {updateStatus && !isUpdateInProgress && (updateStatus.state === 'rolled_back' || updateStatus.state === 'error') && (
+              <Alert severity="warning">{updateStatus.message || 'Last update did not complete.'}</Alert>
+            )}
 
             {updateResult && (
               <Alert severity={updateResult.update_available ? 'info' : 'success'}>
@@ -563,8 +667,8 @@ export function BackupRestoreTab({ onToast, onRestored }: BackupRestoreTabProps)
 
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
               <Typography variant="caption" color="text.secondary">
-                To update on your Linux host (with automatic pre-update snapshot &amp; rollback):{' '}
-                <code>wrtpulse-update</code> or <code>./deploy/update.sh</code>
+                Host CLI command (with automatic pre-update snapshot &amp; rollback): <code>wrtpulse-update</code> or{' '}
+                <code>./deploy/update.sh</code>
               </Typography>
               <Button
                 size="small"
@@ -580,6 +684,36 @@ export function BackupRestoreTab({ onToast, onRestored }: BackupRestoreTabProps)
           </Stack>
         </CardContent>
       </Card>
+
+      <Dialog open={updateConfirmOpen} onClose={() => !triggeringUpdate && setUpdateConfirmOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Update wrtpulse from GitHub</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1.5} sx={{ mt: 0.5 }}>
+            <Alert severity="info">
+              This triggers the host updater (<code>wrtpulse-updater.service</code>) to:
+              <br />1. Create a pre-update SQLite safety snapshot in <code>/data/backups/</code>
+              <br />2. Pull the latest changes from GitHub (<code>main</code>)
+              <br />3. Rebuild &amp; restart the Docker container cleanly (keeping all data &amp; secrets)
+              <br />4. Automatically roll back if the updated container fails health checks
+            </Alert>
+            {updateStatus && !updateStatus.watcher_active && (
+              <Alert severity="warning">
+                The host <code>wrtpulse-updater.path</code> watcher was not detected (normal when running locally
+                outside Docker). You can still queue the request or run <code>wrtpulse-update</code> directly on the
+                Linux host.
+              </Alert>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setUpdateConfirmOpen(false)} disabled={triggeringUpdate}>
+            Cancel
+          </Button>
+          <Button variant="contained" onClick={() => void handleTriggerUpdate()} disabled={triggeringUpdate}>
+            {triggeringUpdate ? 'Starting Update…' : 'Confirm & Update Now'}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       <Dialog open={confirmOpen} onClose={() => !restoring && setConfirmOpen(false)} maxWidth="sm" fullWidth>
         <DialogTitle>Confirm Backup Restore</DialogTitle>

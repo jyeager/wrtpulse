@@ -385,6 +385,37 @@ EOF
     run_root systemctl daemon-reload
     run_root systemctl enable wrtpulse.service
     ok "Installed and enabled wrtpulse.service (will start automatically on boot)."
+
+    # Wire host-side systemd path watcher so Admins can trigger one-click updates from the Web UI
+    # without mounting /var/run/docker.sock inside the container.
+    DATA_MOUNTPOINT="$("${DOCKER_CMD[@]}" inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}' wrtpulse 2>/dev/null || true)"
+    if [[ -n "${DATA_MOUNTPOINT}" && -d "${DATA_MOUNTPOINT}" && -f "${DEPLOY_DIR}/update.sh" ]]; then
+      run_root touch "${DATA_MOUNTPOINT}/.updater-watcher-active"
+      run_root chmod 644 "${DATA_MOUNTPOINT}/.updater-watcher-active"
+      run_root tee /etc/systemd/system/wrtpulse-updater.service >/dev/null <<EOF
+[Unit]
+Description=wrtpulse One-Click UI Updater
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=${DEPLOY_DIR}/update.sh --data-dir ${DATA_MOUNTPOINT}
+EOF
+      run_root tee /etc/systemd/system/wrtpulse-updater.path >/dev/null <<EOF
+[Unit]
+Description=Watch for wrtpulse Web UI Update Requests
+
+[Path]
+PathExists=${DATA_MOUNTPOINT}/.update-request.json
+Unit=wrtpulse-updater.service
+
+[Install]
+WantedBy=multi-user.target
+EOF
+      run_root systemctl daemon-reload
+      run_root systemctl enable --now wrtpulse-updater.path
+      ok "Enabled one-click Web UI updater watcher (wrtpulse-updater.path)."
+    fi
   fi
 fi
 

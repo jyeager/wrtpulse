@@ -93,8 +93,10 @@ Users need a turnkey, guided **Linux installer** and **GitHub updater** that han
     - Rebuild with build metadata (`WRTPULSE_VERSION`, `WRTPULSE_COMMIT`, `WRTPULSE_BUILD_TIME`) and recreate container (`docker compose up -d --build`).
     - Wait for `/api/v1/health` to return `200 OK`.
     - **Automatic Rollback on Failure:** If the build or post-update health check fails, log the container tail, roll back git HEAD to the previous SHA, rebuild/restart the previous known-good container, and report the error clearly.
-13. **Optional In-App Update Indicator (Settings / About):**
-    - `GET /api/v1/system/version` returns current version, commit SHA, build date, and (when an Admin clicks **Check for Updates**) queries GitHub's public repo API (`https://api.github.com/repos/jyeager/wrtpulse/commits/main` / releases) to show whether an update is available along with the one-line host command (`wrtpulse-update` or `./deploy/update.sh`).
+13. **In-App Version, Update Check & One-Click Update Trigger (Settings → Backup & Restore):**
+    - `GET /api/v1/system/version` returns current version, commit SHA, and build date.
+    - `POST /api/v1/system/check-update` (`RequireAdmin`, opt-in) queries GitHub's public repo API (`https://api.github.com/repos/jyeager/wrtpulse/commits/main`) to report whether a newer commit is available.
+    - `POST /api/v1/system/trigger-update` & `GET /api/v1/system/update-status` (`RequireAdmin`) let Admins click **Update Now** directly in the Web UI: `wrtpulse` writes `/data/.update-request.json` (zero Docker socket inside the container), triggering the host's `wrtpulse-updater.path` systemd unit (installed by `deploy/install.sh`) to run `deploy/update.sh --data-dir <mountpoint>`, streaming live progress back to the UI and auto-reloading once the updated container passes `/api/v1/health`.
 
 ## 6. Technical & Architecture Notes
 

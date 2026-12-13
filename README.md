@@ -38,7 +38,8 @@ The installer will:
 
 ## Updating from GitHub
 
-Run the updater anytime on your Linux host:
+- **From the Web UI (One-Click):** Open **Settings → Backup & Restore → Version & GitHub Updates**, click **Check for Updates**, and click **Update Now** (automatically wired via `wrtpulse-updater.path` on `systemd` hosts installed with `deploy/install.sh` — without exposing `/var/run/docker.sock` to the container).
+- **From the Linux Host CLI:**
 
 ```bash
 wrtpulse-update
