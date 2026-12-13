@@ -96,9 +96,12 @@ if ! docker info >/dev/null 2>&1; then
   fi
 fi
 
-COMPOSE_ARGS=(compose --project-directory "${DEPLOY_DIR}")
+COMPOSE_ARGS=(compose --project-directory "${DEPLOY_DIR}" -f "${DEPLOY_DIR}/docker-compose.yml")
 if [[ -f "${ENV_FILE}" ]]; then
   COMPOSE_ARGS+=(--env-file "${ENV_FILE}")
+  if grep -qE '^WRTPULSE_SYSLOG_ENABLED=1$' "${ENV_FILE}"; then
+    COMPOSE_ARGS+=(-f "${DEPLOY_DIR}/docker-compose.syslog.yml")
+  fi
 fi
 
 WRTPULSE_PORT="8080"
