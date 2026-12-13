@@ -146,7 +146,8 @@ ok "Using wrtpulse directory: ${INSTALL_DIR}"
 # 3. RESTORE-FIRST FLOW: Ask for a backup file BEFORE asking redundant config questions!
 RESTORE_MODE="" # "" | "enc" | "db"
 RESTORE_FILE=""
-RESTORE_SECRET_FILE=""
+RESTORE_MOUNT_FILE=""
+RESTORE_SECRET_VALUE=""
 SKIP_TRUSTED_PROXIES=0
 SKIP_SYSLOG_PROMPT=0
 RESTORED_TRUSTED_PROXIES=""
@@ -178,15 +179,15 @@ if [[ "${want_restore:-N}" =~ ^[Yy]$ ]]; then
       RESTORE_MODE="enc"
       ok "Selected encrypted portable backup: ${RESTORE_FILE}"
       TMP_SECRET_DIR="$(mktemp -d)"
-      chmod 700 "${TMP_SECRET_DIR}"
-      RESTORE_SECRET_FILE="${TMP_SECRET_DIR}/restore_secret"
+      chmod 755 "${TMP_SECRET_DIR}"
+      # Copy backup to a temp file readable by container UID 10001 (cleaned up on EXIT).
+      cp "${RESTORE_FILE}" "${TMP_SECRET_DIR}/backup.enc"
+      chmod 644 "${TMP_SECRET_DIR}/backup.enc"
+      RESTORE_MOUNT_FILE="${TMP_SECRET_DIR}/backup.enc"
       echo "Enter the backup passphrase (or source host master key if encrypted with master key,"
       echo "or press Enter if using the same master key as this host):"
-      read -r -s -p "Backup passphrase / source key (hidden): " restore_secret
+      read -r -s -p "Backup passphrase / source key (hidden): " RESTORE_SECRET_VALUE
       echo
-      printf '%s' "${restore_secret}" > "${RESTORE_SECRET_FILE}"
-      chmod 600 "${RESTORE_SECRET_FILE}"
-      unset restore_secret
     fi
     break
   done
@@ -253,6 +254,15 @@ if [[ ! -s "${SECRET_FILE}" ]]; then
   fi
   chmod 600 "${SECRET_FILE}"
 fi
+# Ensure container user (UID 10001) can read the Docker secret bind mount while keeping mode 0600.
+if [[ "$(id -u)" -eq 0 ]] || command -v sudo >/dev/null 2>&1; then
+  chmod 755 "${SECRETS_DIR}"
+  run_root chown 10001:10001 "${SECRET_FILE}"
+  run_root chmod 600 "${SECRET_FILE}"
+else
+  chmod 755 "${SECRETS_DIR}"
+  chmod 644 "${SECRET_FILE}"
+fi
 
 # 5. Build Docker image now (needed for inspecting/restoring encrypted backups and starting the service)
 GIT_COMMIT="$(git -C "${INSTALL_DIR}" rev-parse --short HEAD 2>/dev/null || echo unknown)"
@@ -268,17 +278,43 @@ info "Building wrtpulse Docker image (${GIT_VERSION})..."
 
 # 6. If restoring an encrypted portable backup, inspect it NOW so we can skip answered questions!
 if [[ "${RESTORE_MODE}" == "enc" ]]; then
-  info "Inspecting backup archive to detect already-configured settings..."
-  INSPECT_JSON="$("${DOCKER_CMD[@]}" compose -f "${COMPOSE_FILE}" run --rm --no-deps \
-    -v "${RESTORE_FILE}:/restore/backup.enc:ro" \
-    -v "${RESTORE_SECRET_FILE}:/restore/secret:ro" \
-    wrtpulse backup inspect \
-    --file /restore/backup.enc \
-    --passphrase-file /restore/secret \
-    --source-key-file /restore/secret \
-    --json)" || fatal "Failed to decrypt or validate backup archive. Check your passphrase/source key and try again."
+  while true; do
+    info "Inspecting backup archive to detect already-configured settings..."
+    set +e
+    INSPECT_JSON="$("${DOCKER_CMD[@]}" compose -f "${COMPOSE_FILE}" run --rm --no-deps \
+      -e "WRTPULSE_RESTORE_SECRET=${RESTORE_SECRET_VALUE}" \
+      -v "${RESTORE_MOUNT_FILE}:/restore/backup.enc:ro" \
+      wrtpulse backup inspect \
+      --file /restore/backup.enc \
+      --passphrase-env WRTPULSE_RESTORE_SECRET \
+      --source-key-env WRTPULSE_RESTORE_SECRET \
+      --json)"
+    INSPECT_RC=$?
+    set -e
+    if [[ "${INSPECT_RC}" -eq 0 ]]; then
+      ok "Backup archive validated!"
+      break
+    fi
+    warn "Could not decrypt or validate backup archive."
+    read -r -p "[R]etry passphrase, [S]kip restore and continue install (restore via Web UI later), or [Q]uit? [R/s/q] " retry_choice
+    case "${retry_choice:-R}" in
+      [Rr])
+        read -r -s -p "Backup passphrase / source key (hidden): " RESTORE_SECRET_VALUE
+        echo
+        ;;
+      [Ss])
+        warn "Skipping backup restore — continuing fresh install (you can restore anytime in Settings -> Backup & Restore)."
+        RESTORE_MODE=""
+        break
+        ;;
+      *)
+        fatal "Installation cancelled."
+        ;;
+    esac
+  done
+fi
 
-  ok "Backup archive validated!"
+if [[ "${RESTORE_MODE}" == "enc" ]]; then
   # Parse key detected settings using standard POSIX tools (no jq dependency required).
   if echo "${INSPECT_JSON}" | grep -q '"has_auth_settings": true'; then
     SKIP_TRUSTED_PROXIES=1
@@ -359,12 +395,13 @@ ok "Wrote deployment configuration to ${ENV_FILE}."
 if [[ "${RESTORE_MODE}" == "enc" ]]; then
   info "Restoring portable encrypted backup (re-encrypting secrets under this host's master key)..."
   "${DOCKER_CMD[@]}" compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" run --rm --no-deps \
-    -v "${RESTORE_FILE}:/restore/backup.enc:ro" \
-    -v "${RESTORE_SECRET_FILE}:/restore/secret:ro" \
+    -e "WRTPULSE_RESTORE_SECRET=${RESTORE_SECRET_VALUE}" \
+    -v "${RESTORE_MOUNT_FILE}:/restore/backup.enc:ro" \
     wrtpulse backup restore \
     --file /restore/backup.enc \
-    --passphrase-file /restore/secret \
-    --source-key-file /restore/secret
+    --passphrase-env WRTPULSE_RESTORE_SECRET \
+    --source-key-env WRTPULSE_RESTORE_SECRET
+  unset RESTORE_SECRET_VALUE
   ok "Backup restored successfully!"
 elif [[ "${RESTORE_MODE}" == "db" ]]; then
   info "Copying SQLite snapshot into /data/wrtpulse.db..."
