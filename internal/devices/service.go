@@ -56,6 +56,10 @@ type Service struct {
 
 	streamMu sync.Mutex
 	streams  map[string]*deviceStream
+
+	usageMu              sync.Mutex
+	usageStatus          UsageTrackerStatus
+	usageStatusCheckedAt time.Time
 }
 
 // NewService creates a Connected Devices Service.
@@ -77,8 +81,10 @@ func (svc *Service) OUI() *oui.Database {
 	return svc.oui
 }
 
-// StartBackgroundSync launches a gentle background reconciliation loop (default 5m).
+// StartBackgroundSync launches a gentle background reconciliation loop (default 5m)
+// and starts the 30s per-device usage rollup collector (PRD 0008).
 func (svc *Service) StartBackgroundSync(ctx context.Context) {
+	svc.StartBackgroundUsagePolling(ctx)
 	go func() {
 		// Brief delay after startup so HTTP server binds immediately.
 		select {

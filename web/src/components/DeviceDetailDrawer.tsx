@@ -24,6 +24,8 @@ import {
   Stack,
   Switch,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Tooltip,
   Typography,
   useTheme,
@@ -47,8 +49,10 @@ import {
   api,
   ApiError,
   ConnectedDevice,
+  DeviceTrafficHistoryResponse,
   DeviceWANPathResult,
   TrafficSample,
+  UsageTrackerStatus,
 } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { vlanColor } from './vlanColors';
@@ -126,6 +130,12 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
   // Live traffic SSE stream
   const [samples, setSamples] = useState<TrafficSample[]>([]);
   const [paused, setPaused] = useState(false);
+  const [trafficRange, setTrafficRange] = useState<'live' | '1h' | '6h' | '12h' | '24h' | '7d' | '30d'>('live');
+  const [history, setHistory] = useState<DeviceTrafficHistoryResponse | null>(null);
+  const [trackerStatus, setTrackerStatus] = useState<UsageTrackerStatus | null>(null);
+  const [installDialogOpen, setInstallDialogOpen] = useState(false);
+  const [installingNLBW, setInstallingNLBW] = useState(false);
+  const [installNotice, setInstallNotice] = useState<string | null>(null);
   const [zoomWindow, setZoomWindow] = useState<{ start: number; end: number } | null>(null);
 
   // One-click conntrack_acct modal
@@ -143,8 +153,10 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
     let cancelled = false;
     setError(null);
     setSamples([]);
+    setHistory(null);
     setPaused(false);
     setZoomWindow(null);
+    setInstallNotice(null);
     void (async () => {
       try {
         const res = await api.getDevice(deviceId);
@@ -165,6 +177,24 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
       cancelled = true;
     };
   }, [deviceId]);
+
+  // Load historical per-device usage data (used both for historical ranges and to seed Live view).
+  useEffect(() => {
+    if (!deviceId) return;
+    let cancelled = false;
+    const queryRange = trafficRange === 'live' ? '1h' : trafficRange;
+    void api
+      .getDeviceTrafficHistory(deviceId, queryRange)
+      .then((res) => {
+        if (cancelled) return;
+        setHistory(res);
+        setTrackerStatus(res.tracker_status);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [deviceId, trafficRange]);
 
   // Strict on-demand SSE subscription: connects only while drawer is open and unpaused.
   useEffect(() => {
@@ -261,14 +291,84 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
     }
   };
 
+  const handleInstallNLBWMon = async () => {
+    setInstallingNLBW(true);
+    setError(null);
+    try {
+      const res = await api.installNLBWMon();
+      setTrackerStatus(res.status);
+      setInstallDialogOpen(false);
+      setInstallNotice(
+        `nlbwmon installed and running on ${res.status.gateway_node_name || 'gateway'} — exact per-device usage tracking is now active!`,
+      );
+      // Reconnect live traffic stream so it immediately switches to nlbwmon.
+      setPaused(true);
+      setTimeout(() => setPaused(false), 300);
+      if (deviceId) {
+        const queryRange = trafficRange === 'live' ? '1h' : trafficRange;
+        void api.getDeviceTrafficHistory(deviceId, queryRange).then(setHistory).catch(() => {});
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to install nlbwmon on gateway router');
+    } finally {
+      setInstallingNLBW(false);
+    }
+  };
+
   const rxColor = theme.palette.primary.main;
   const txColor = theme.palette.success.main;
 
-  // Compute time domain & zoom bounds for live traffic samples (Zoom In stops at last 5 samples).
-  const sampleMs = samples.map((s) => Date.parse(s.ts)).filter((t) => Number.isFinite(t));
-  const fullStart = sampleMs.length > 0 ? sampleMs[0] : 0;
-  const fullEnd = sampleMs.length > 0 ? sampleMs[sampleMs.length - 1] : 0;
-  const hasDomain = sampleMs.length >= 2 && fullEnd > fullStart;
+  // Merge recent historical buckets + live SSE samples in Live mode, or show full historical series.
+  const chartPoints = (() => {
+    const histPts = (history?.series ?? []).map((p) => ({
+      ts: p.ts,
+      rx_bps: p.rx_bps,
+      tx_bps: p.tx_bps,
+    }));
+    if (trafficRange !== 'live') {
+      return histPts;
+    }
+    const livePts = samples.map((s) => ({
+      ts: s.ts,
+      rx_bps: s.rx_bps,
+      tx_bps: s.tx_bps,
+    }));
+    if (histPts.length === 0) return livePts;
+    if (livePts.length === 0) return histPts;
+    const firstLiveMs = Date.parse(livePts[0].ts);
+    const earlierHist = histPts.filter((p) => Date.parse(p.ts) < firstLiveMs - 1000);
+    return [...earlierHist, ...livePts];
+  })();
+
+  const rangeDurationMs = (r: string): number => {
+    switch (r) {
+      case '1h':
+        return 3_600_000;
+      case '6h':
+        return 6 * 3_600_000;
+      case '12h':
+        return 12 * 3_600_000;
+      case '24h':
+        return 24 * 3_600_000;
+      case '7d':
+        return 7 * 86_400_000;
+      case '30d':
+        return 30 * 86_400_000;
+      default:
+        return 0;
+    }
+  };
+
+  // Compute time domain & zoom bounds (Zoom In stops at last 5 samples).
+  const sampleMs = chartPoints.map((s) => Date.parse(s.ts)).filter((t) => Number.isFinite(t));
+  let fullStart = sampleMs.length > 0 ? sampleMs[0] : 0;
+  let fullEnd = sampleMs.length > 0 ? sampleMs[sampleMs.length - 1] : 0;
+  if (trafficRange !== 'live') {
+    const endAnchor = Math.max(Date.parse(history?.generated_at || '') || Date.now(), fullEnd || 0);
+    fullEnd = endAnchor;
+    fullStart = endAnchor - rangeDurationMs(trafficRange);
+  }
+  const hasDomain = (trafficRange !== 'live' && fullEnd > fullStart) || (sampleMs.length >= 2 && fullEnd > fullStart);
   const fullSpan = hasDomain ? fullEnd - fullStart : 0;
   const hasEnoughSamples = sampleMs.length >= 5;
   const last5Start = hasEnoughSamples ? sampleMs[sampleMs.length - 5] : fullStart;
@@ -395,27 +495,37 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
             )}
           </Stack>
 
-          {/* LIVE REAL-TIME TRAFFIC GRAPH */}
+          {/* LIVE & HISTORICAL TRAFFIC USAGE GRAPH */}
           <Card variant="outlined">
             <CardContent sx={{ pb: 2 }}>
-              <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
-                <Stack direction="row" alignItems="center" spacing={1}>
+              <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1} sx={{ mb: 1 }}>
+                <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
                   <Typography variant="subtitle1" fontWeight={600}>
-                    Live Traffic
+                    Traffic &amp; Usage
                   </Typography>
-                  {latestSample && (
-                    <Chip
-                      size="small"
-                      variant="outlined"
-                      label={
-                        latestSample.source === 'iw_station'
-                          ? 'Wi-Fi Station'
-                          : latestSample.source === 'nf_conntrack'
-                            ? 'Gateway Conntrack'
-                            : latestSample.source
-                      }
-                    />
-                  )}
+                  {(() => {
+                    const src = latestSample?.source || trackerStatus?.active_source || '';
+                    if (!src) return null;
+                    const isExact = src === 'nlbwmon';
+                    return (
+                      <Chip
+                        size="small"
+                        color={isExact ? 'success' : 'default'}
+                        variant={isExact ? 'filled' : 'outlined'}
+                        label={
+                          isExact
+                            ? 'nlbwmon (Exact)'
+                            : src === 'iw_station'
+                              ? 'Fallback · Wi-Fi Station'
+                              : src === 'nf_conntrack'
+                                ? 'Fallback · Conntrack'
+                                : src === 'fallback'
+                                  ? 'Fallback · Wi-Fi / Conntrack'
+                                  : src
+                        }
+                      />
+                    );
+                  })()}
                 </Stack>
                 <Stack direction="row" alignItems="center" spacing={0.25}>
                   <Tooltip title={canZoomIn ? 'Zoom in (stops at last 5 samples)' : 'At maximum zoom (or need 5+ samples)'}>
@@ -432,70 +542,129 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
                       </IconButton>
                     </span>
                   </Tooltip>
-                  <Tooltip title="Reset zoom to full live window">
+                  <Tooltip title="Reset zoom">
                     <span>
                       <IconButton size="small" onClick={() => setZoomWindow(null)} disabled={!isZoomed} aria-label="Reset live traffic zoom">
                         <CenterFocusStrongIcon fontSize="small" />
                       </IconButton>
                     </span>
                   </Tooltip>
-                  <Tooltip title={paused ? 'Resume live polling' : 'Pause live polling'}>
-                    <IconButton size="small" onClick={() => setPaused((p) => !p)}>
-                      {paused ? <PlayArrowOutlinedIcon fontSize="small" /> : <PauseOutlinedIcon fontSize="small" />}
-                    </IconButton>
-                  </Tooltip>
+                  {trafficRange === 'live' && (
+                    <Tooltip title={paused ? 'Resume live polling' : 'Pause live polling'}>
+                      <IconButton size="small" onClick={() => setPaused((p) => !p)}>
+                        {paused ? <PlayArrowOutlinedIcon fontSize="small" /> : <PauseOutlinedIcon fontSize="small" />}
+                      </IconButton>
+                    </Tooltip>
+                  )}
                 </Stack>
               </Stack>
+
+              {/* Range / Mode Switcher */}
+              <Box sx={{ mb: 1.25 }}>
+                <ToggleButtonGroup
+                  size="small"
+                  exclusive
+                  value={trafficRange}
+                  onChange={(_, v: 'live' | '1h' | '6h' | '12h' | '24h' | '7d' | '30d' | null) => {
+                    if (!v) return;
+                    setTrafficRange(v);
+                    setZoomWindow(null);
+                  }}
+                >
+                  {(['live', '1h', '6h', '12h', '24h', '7d', '30d'] as const).map((r) => (
+                    <ToggleButton key={r} value={r} sx={{ px: 1, py: 0.25, fontSize: 12 }}>
+                      {r === 'live' ? 'Live' : r}
+                    </ToggleButton>
+                  ))}
+                </ToggleButtonGroup>
+              </Box>
+
+              {installNotice && (
+                <Alert severity="success" onClose={() => setInstallNotice(null)} sx={{ mb: 1.25 }}>
+                  {installNotice}
+                </Alert>
+              )}
+
+              {trackerStatus && !trackerStatus.nlbwmon_running && (
+                <Alert
+                  severity="info"
+                  sx={{ mb: 1.25 }}
+                  action={
+                    canEdit && trackerStatus.can_install ? (
+                      <Button size="small" color="inherit" variant="outlined" onClick={() => setInstallDialogOpen(true)}>
+                        Install nlbwmon
+                      </Button>
+                    ) : undefined
+                  }
+                >
+                  Using fallback counters (Wi-Fi / Conntrack). Install OpenWRT&apos;s lightweight{' '}
+                  <code>nlbwmon</code> package on <strong>{trackerStatus.gateway_node_name || 'your gateway'}</strong>{' '}
+                  for packet-exact per-device historical &amp; live tracking.
+                </Alert>
+              )}
 
               <Stack direction="row" spacing={2.5} flexWrap="wrap" useFlexGap sx={{ mb: 1.25 }}>
                 <Box>
                   <Typography variant="caption" color="text.secondary" display="block">
-                    Download (RX)
+                    {trafficRange === 'live' ? 'Download (RX)' : `Peak Download (${trafficRange})`}
                   </Typography>
                   <Typography variant="subtitle2" fontWeight={700} sx={{ color: rxColor }}>
-                    {formatBps(latestSample?.rx_bps ?? 0)}
+                    {formatBps(trafficRange === 'live' ? (latestSample?.rx_bps ?? 0) : (history?.peak_rx_bps ?? 0))}
                   </Typography>
                 </Box>
                 <Box>
                   <Typography variant="caption" color="text.secondary" display="block">
-                    Upload (TX)
+                    {trafficRange === 'live' ? 'Upload (TX)' : `Peak Upload (${trafficRange})`}
                   </Typography>
                   <Typography variant="subtitle2" fontWeight={700} sx={{ color: txColor }}>
-                    {formatBps(latestSample?.tx_bps ?? 0)}
+                    {formatBps(trafficRange === 'live' ? (latestSample?.tx_bps ?? 0) : (history?.peak_tx_bps ?? 0))}
                   </Typography>
                 </Box>
+                {trafficRange === 'live' && (
+                  <Box>
+                    <Typography variant="caption" color="text.secondary" display="block">
+                      Packets/s
+                    </Typography>
+                    <Typography variant="subtitle2">
+                      {Math.round((latestSample?.rx_pps ?? 0) + (latestSample?.tx_pps ?? 0))} pps
+                    </Typography>
+                  </Box>
+                )}
                 <Box>
                   <Typography variant="caption" color="text.secondary" display="block">
-                    Packets/s
-                  </Typography>
-                  <Typography variant="subtitle2">
-                    {Math.round((latestSample?.rx_pps ?? 0) + (latestSample?.tx_pps ?? 0))} pps
-                  </Typography>
-                </Box>
-                <Box>
-                  <Typography variant="caption" color="text.secondary" display="block">
-                    Counter Totals
+                    {trafficRange === 'live' ? 'Usage (1h) / Counter' : `Total Usage (${trafficRange})`}
                   </Typography>
                   <Typography variant="caption">
-                    ↓ {formatBytes(latestSample?.total_rx_bytes ?? 0)} · ↑ {formatBytes(latestSample?.total_tx_bytes ?? 0)}
+                    ↓{' '}
+                    {formatBytes(
+                      trafficRange === 'live'
+                        ? (history?.total_rx_bytes || latestSample?.total_rx_bytes || 0)
+                        : (history?.total_rx_bytes ?? 0),
+                    )}{' '}
+                    · ↑{' '}
+                    {formatBytes(
+                      trafficRange === 'live'
+                        ? (history?.total_tx_bytes || latestSample?.total_tx_bytes || 0)
+                        : (history?.total_tx_bytes ?? 0),
+                    )}
                   </Typography>
                 </Box>
               </Stack>
 
               <TimeSeriesChart
-                timestamps={samples.map((s) => s.ts)}
+                timestamps={chartPoints.map((s) => s.ts)}
                 series={[
                   {
                     key: 'rx',
                     label: 'Download (RX)',
                     color: rxColor,
-                    values: samples.map((s) => s.rx_bps),
+                    values: chartPoints.map((s) => s.rx_bps),
                   },
                   {
                     key: 'tx',
                     label: 'Upload (TX)',
                     color: txColor,
-                    values: samples.map((s) => s.tx_bps),
+                    values: chartPoints.map((s) => s.tx_bps),
                   },
                 ]}
                 height={175}
@@ -505,7 +674,11 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
                 domainEndMs={hasDomain ? viewEnd : undefined}
                 onBrushZoom={(s, e) => setZoomWindow({ start: s, end: e })}
                 minBrushSpanMs={Math.max(4_000, minZoomSpanMs)}
-                emptyMessage="Collecting live traffic samples…"
+                emptyMessage={
+                  trafficRange === 'live'
+                    ? 'Collecting live traffic samples…'
+                    : `Collecting ${trafficRange} historical usage samples (30s intervals)…`
+                }
               />
               <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5, textAlign: 'right' }}>
                 Hover to inspect values · click &amp; drag across chart to zoom in
@@ -764,6 +937,45 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
           </Button>
           <Button variant="contained" onClick={handleEnableConntrack} disabled={enablingConntrack}>
             {enablingConntrack ? 'Enabling…' : 'Confirm & Enable'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+      {/* Confirm Install nlbwmon Dialog */}
+      <Dialog open={installDialogOpen} onClose={() => !installingNLBW && setInstallDialogOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Install nlbwmon on {trackerStatus?.gateway_node_name || 'Gateway Router'}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1.5} sx={{ mt: 0.5 }}>
+            <Typography variant="body2">
+              This will connect to <strong>{trackerStatus?.gateway_node_name || 'your gateway router'}</strong> over SSH
+              and install OpenWRT&apos;s official lightweight <code>nlbwmon</code> package (auto-detecting{' '}
+              <code>opkg</code> or <code>apk</code>), enable it on boot, and start it:
+            </Typography>
+            <Box
+              component="pre"
+              sx={{
+                p: 1.25,
+                borderRadius: 1,
+                bgcolor: 'action.hover',
+                fontSize: 12,
+                overflowX: 'auto',
+                m: 0,
+              }}
+            >
+              {trackerStatus?.install_command ||
+                'opkg update && opkg install nlbwmon && /etc/init.d/nlbwmon enable && /etc/init.d/nlbwmon start'}
+            </Box>
+            <Typography variant="caption" color="text.secondary">
+              Once installed, wrtpulse automatically switches both background historical usage tracking (30s rollups)
+              and live device inspection to <code>nlbwmon</code>.
+            </Typography>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setInstallDialogOpen(false)} disabled={installingNLBW}>
+            Cancel
+          </Button>
+          <Button variant="contained" onClick={() => void handleInstallNLBWMon()} disabled={installingNLBW}>
+            {installingNLBW ? 'Installing on Router…' : 'Confirm & Install nlbwmon'}
           </Button>
         </DialogActions>
       </Dialog>

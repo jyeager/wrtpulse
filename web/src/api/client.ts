@@ -689,6 +689,49 @@ export interface TrafficSample {
   notice?: string;
 }
 
+export interface UsageTrackerStatus {
+  gateway_node_id?: string;
+  gateway_node_name?: string;
+  gateway_transport?: string;
+  nlbwmon_installed: boolean;
+  nlbwmon_running: boolean;
+  active_source: 'nlbwmon' | 'fallback' | 'unavailable' | string;
+  can_install: boolean;
+  tracked_devices: number;
+  poll_interval_sec: number;
+  install_command: string;
+}
+
+export interface DeviceTrafficPoint {
+  ts: string;
+  rx_bytes: number;
+  tx_bytes: number;
+  rx_bps: number;
+  tx_bps: number;
+  source: string;
+}
+
+export interface DeviceTrafficHistoryResponse {
+  device_id: string;
+  range: string;
+  tier: string;
+  generated_at: string;
+  active_source: string;
+  total_rx_bytes: number;
+  total_tx_bytes: number;
+  peak_rx_bps: number;
+  peak_tx_bps: number;
+  tracker_status: UsageTrackerStatus;
+  series: DeviceTrafficPoint[];
+}
+
+export interface UsageInstallResult {
+  installed: boolean;
+  running: boolean;
+  output: string;
+  status: UsageTrackerStatus;
+}
+
 export interface OUIStatus {
   source: 'bundled' | 'custom';
   entry_count: number;
@@ -1275,6 +1318,15 @@ export const api = {
     }),
   getDevicePath: (id: string) =>
     request<DeviceWANPathResult>(`/api/v1/devices/${encodeURIComponent(id)}/path`),
+  getDeviceTrafficHistory: (id: string, range = '12h') =>
+    request<DeviceTrafficHistoryResponse>(`/api/v1/devices/${encodeURIComponent(id)}/traffic/history?range=${encodeURIComponent(range)}`),
+  getUsageTrackerStatus: (refresh = false) =>
+    request<UsageTrackerStatus>(`/api/v1/devices/usage-tracker/status${refresh ? '?refresh=1' : ''}`),
+  installNLBWMon: () =>
+    request<UsageInstallResult>('/api/v1/devices/usage-tracker/install', {
+      method: 'POST',
+      body: JSON.stringify({ confirm: true }),
+    }),
   syncDevices: () =>
     request<DeviceSyncSummary>('/api/v1/devices/sync', { method: 'POST' }),
   listMergeSuggestions: () =>

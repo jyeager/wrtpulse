@@ -32,6 +32,7 @@ Copy [`TEMPLATE.md`](TEMPLATE.md) when starting a new PRD.
 | `0005` | [Authentication, External Access & OpenWRT Reverse Proxy Deployment (Epic)](0005-auth-and-reverse-proxy.md) | Implemented |
 | `0006` | [Secret Key Isolation, Portable Backup/Export & Seamless Host Migration (Epic)](0006-backup-export-and-restore.md) | Implemented |
 | `0007` | [Linux Docker Installer, Boot Auto-Start & GitHub Updater (Epic)](0007-linux-installer-and-github-updater.md) | Implemented |
+| `0008` | [Per-Device Historical Bandwidth Tracking & Router `nlbwmon` Integration (Epic)](0008-per-device-usage-tracking.md) | Implemented |
 
 ## Recommended Implementation Order
 
@@ -45,3 +46,4 @@ To avoid retrofitting auth/zone middleware across dozens of routes while respect
 6. **Phase 6 — PRD 0004 (Syslog Ingestion & Unified Alerting):** Direct UDP/TCP listener (off by default), external per-node SSH log tailing, SQLite FTS5 Log Explorer + Warnings/Errors surfacing, query-to-rule builder, and Discord/Pushover/ntfy/Webhook alerting (wiring PRD 0005 cert/DDNS alerts into the unified alert bus).
 7. **Phase 7 — PRD 0006 (Secret Key Isolation, Backup/Export & Host Migration):** Docker secret master key separation + interactive installer + Admin key backup retrieval, encrypted portable config/topology/inventory export, dry-run inspection, cross-key re-encryption restore, and atomic hot-reload for seamless device migration.
 8. **Phase 8 — PRD 0007 (Linux Docker Installer, Boot Auto-Start & GitHub Updater):** Headless `wrtpulse backup` CLI, complete Linux Docker installer with encryption key + optional backup restore + `systemd` start-on-boot setup, GitHub pull updater with pre-update snapshots and health-checked rollback, and in-app version/update checker.
+9. **Phase 9 — PRD 0008 (Per-Device Historical Bandwidth Tracking & `nlbwmon` Integration):** Router-native `nlbwmon` detection & confirmed one-click OpenWRT install with automatic `iw`/`nf_conntrack` fallback, 30s background tiered per-device usage rollups, and unified historical + live device inspection graphs.

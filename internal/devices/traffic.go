@@ -181,6 +181,9 @@ func (svc *Service) collectTrafficSample(
 	var wiredIPs []string
 	var source string
 
+	// For 2-second live streaming, prefer real-time per-packet counters (iw_station / nf_conntrack)
+	// because nlbwmon flushes its in-memory table on a 30s refresh_interval (ideal for 30s historical
+	// rollups, but flat/zero between flushes on a 2s live graph). Fall back to nlbwmon if needed.
 	for _, iface := range dev.Interfaces {
 		if iface.ConnectionType == "wireless" && iface.NodeID != "" && iface.InterfaceName != "" {
 			apNode, ok := nodeByID[iface.NodeID]
@@ -223,6 +226,36 @@ func (svc *Service) collectTrafficSample(
 						source = "nf_conntrack"
 					} else {
 						source = "iw_station+nf_conntrack"
+					}
+				}
+			}
+		}
+	}
+
+	// Fallback to nlbwmon on the gateway if real-time iw_station/conntrack counters weren't available.
+	if !anySuccess && gateway != nil && gateway.Transport == "ssh" {
+		if st := svc.GetUsageTrackerStatus(ctx, false); st.ActiveSource == "nlbwmon" {
+			macSet := make(map[string]bool, len(dev.Interfaces))
+			ipSet := make(map[string]bool)
+			for _, iface := range dev.Interfaces {
+				if m := strings.ToLower(strings.TrimSpace(iface.MAC)); m != "" {
+					macSet[m] = true
+				}
+				for _, a := range iface.Addresses {
+					if ip := strings.TrimSpace(a.IPAddress); ip != "" {
+						ipSet[ip] = true
+					}
+				}
+			}
+			if entries, nErr := svc.queryNLBWOnGateway(ctx, *gateway); nErr == nil {
+				for _, e := range entries {
+					if (e.MAC != "" && macSet[e.MAC]) || (e.IP != "" && ipSet[e.IP]) {
+						totalRX += e.RXBytes
+						totalTX += e.TXBytes
+						totalRXP += e.RXPkts
+						totalTXP += e.TXPkts
+						anySuccess = true
+						source = "nlbwmon"
 					}
 				}
 			}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jyeager/wrtpulse/internal/auth"
 	"github.com/jyeager/wrtpulse/internal/store"
 )
 
@@ -301,6 +302,51 @@ func (s *Server) handleUpdateDeviceSettings(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	writeJSON(w, http.StatusOK, saved)
+}
+
+func (s *Server) handleUsageTrackerStatus(w http.ResponseWriter, r *http.Request) {
+	force := r.URL.Query().Get("refresh") == "1" || r.URL.Query().Get("refresh") == "true"
+	writeJSON(w, http.StatusOK, s.devices.GetUsageTrackerStatus(r.Context(), force))
+}
+
+func (s *Server) handleInstallNLBWMon(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Confirm bool `json:"confirm"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || !body.Confirm {
+		writeError(w, http.StatusBadRequest, "explicit confirmation (confirm: true) is required to install nlbwmon on the router")
+		return
+	}
+	res, err := s.devices.InstallNLBWMon(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	rc := auth.FromContext(r.Context())
+	_ = s.store.RecordAuditEvent(
+		r.Context(),
+		"nlbwmon_installed",
+		rc.ClientIP.String(),
+		string(rc.Zone),
+		rc.UserEmail,
+		fmt.Sprintf("gateway=%s running=%v", res.Status.GatewayNodeName, res.Running),
+	)
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleDeviceTrafficHistory(w http.ResponseWriter, r *http.Request) {
+	deviceID := r.PathValue("id")
+	rangeStr := r.URL.Query().Get("range")
+	if rangeStr == "" {
+		rangeStr = "12h"
+	}
+	res, err := s.devices.GetDeviceTrafficHistory(r.Context(), deviceID, rangeStr)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, res)
 }
 
 func splitCSVParam(raw string) []string {

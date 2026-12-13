@@ -151,6 +151,8 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/v1/devices/{id}", s.policy.RequireRead(http.HandlerFunc(s.handleGetDevice)))
 	s.mux.Handle("GET /api/v1/devices/{id}/path", s.policy.RequireRead(http.HandlerFunc(s.handleDevicePath)))
 	s.mux.Handle("GET /api/v1/devices/{id}/traffic/stream", s.policy.RequireRead(http.HandlerFunc(s.handleDeviceTrafficStream)))
+	s.mux.Handle("GET /api/v1/devices/{id}/traffic/history", s.policy.RequireRead(http.HandlerFunc(s.handleDeviceTrafficHistory)))
+	s.mux.Handle("GET /api/v1/devices/usage-tracker/status", s.policy.RequireRead(http.HandlerFunc(s.handleUsageTrackerStatus)))
 	s.mux.Handle("GET /api/v1/oui/status", s.policy.RequireRead(http.HandlerFunc(s.handleOUIStatus)))
 	s.mux.Handle("GET /api/v1/settings/devices", s.policy.RequireRead(http.HandlerFunc(s.handleGetDeviceSettings)))
 
@@ -159,6 +161,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("POST /api/v1/devices/merge", s.policy.RequireAdmin(http.HandlerFunc(s.handleMergeDevices)))
 	s.mux.Handle("POST /api/v1/devices/{id}/split", s.policy.RequireAdmin(http.HandlerFunc(s.handleSplitDevice)))
 	s.mux.Handle("POST /api/v1/devices/sync", s.policy.RequireAdmin(http.HandlerFunc(s.handleSyncDevices)))
+	s.mux.Handle("POST /api/v1/devices/usage-tracker/install", s.policy.RequireAdmin(http.HandlerFunc(s.handleInstallNLBWMon)))
 	s.mux.Handle("POST /api/v1/devices/merge-suggestions/{id}/dismiss", s.policy.RequireAdmin(http.HandlerFunc(s.handleDismissMergeSuggestion)))
 	s.mux.Handle("POST /api/v1/oui/download", s.policy.RequireAdmin(http.HandlerFunc(s.handleOUIDownload)))
 	s.mux.Handle("POST /api/v1/oui/upload", s.policy.RequireAdmin(http.HandlerFunc(s.handleOUIUpload)))

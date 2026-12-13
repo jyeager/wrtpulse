@@ -685,4 +685,31 @@ CREATE TABLE IF NOT EXISTS alert_deliveries (
 CREATE INDEX IF NOT EXISTS idx_alert_deliveries_event ON alert_deliveries(alert_event_id);
 `,
 	},
+	{
+		version: 8,
+		sql: `
+-- Phase 9 (PRD 0008): Per-device historical bandwidth tracking & counter state.
+CREATE TABLE IF NOT EXISTS device_traffic_metrics (
+	device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+	tier TEXT NOT NULL CHECK (tier IN ('raw', '5m', '1h')),
+	bucket_ts TEXT NOT NULL,
+	rx_bytes INTEGER NOT NULL DEFAULT 0,
+	tx_bytes INTEGER NOT NULL DEFAULT 0,
+	rx_bps REAL NOT NULL DEFAULT 0,
+	tx_bps REAL NOT NULL DEFAULT 0,
+	source TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (device_id, tier, bucket_ts)
+);
+CREATE INDEX IF NOT EXISTS idx_device_traffic_lookup ON device_traffic_metrics(device_id, tier, bucket_ts);
+CREATE INDEX IF NOT EXISTS idx_device_traffic_prune ON device_traffic_metrics(tier, bucket_ts);
+
+CREATE TABLE IF NOT EXISTS device_counter_state (
+	device_id TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
+	source TEXT NOT NULL DEFAULT '',
+	last_rx_bytes INTEGER NOT NULL DEFAULT 0,
+	last_tx_bytes INTEGER NOT NULL DEFAULT 0,
+	last_ts TEXT NOT NULL
+);
+`,
+	},
 }
