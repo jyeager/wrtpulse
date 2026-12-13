@@ -37,19 +37,39 @@ if [[ "$(uname -s)" != "Linux" ]]; then
   warn "This installer targets Linux Docker hosts (detected $(uname -s)). Continuing anyway..."
 fi
 
+install_docker_engine() {
+  if command -v pacman >/dev/null 2>&1; then
+    info "Detected Arch-based Linux (pacman) — installing docker and docker-compose..."
+    run_root pacman -Sy --noconfirm --needed docker docker-compose
+  elif command -v apk >/dev/null 2>&1; then
+    info "Detected Alpine Linux (apk) — installing docker and docker-cli-compose..."
+    run_root apk add --no-cache docker docker-cli-compose
+  elif command -v zypper >/dev/null 2>&1; then
+    info "Detected openSUSE (zypper) — installing docker and docker-compose..."
+    run_root zypper install -y docker docker-compose
+  else
+    info "Installing Docker Engine via get.docker.com..."
+    curl -fsSL https://get.docker.com | run_root sh
+  fi
+
+  if command -v systemctl >/dev/null 2>&1; then
+    run_root systemctl enable --now docker || true
+  fi
+  if [[ "$(id -u)" -ne 0 ]]; then
+    run_root usermod -aG docker "${USER}" || true
+  fi
+}
+
 # 1. Host preflight checks (git, docker, docker compose v2)
 info "Checking prerequisites (git, docker, docker compose)..."
 if ! command -v git >/dev/null 2>&1; then
-  fatal "git is not installed. Install it first (e.g., sudo apt-get install -y git) and re-run."
+  fatal "git is not installed. Install it first (e.g., sudo pacman -S git or sudo apt-get install -y git) and re-run."
 fi
 if ! command -v docker >/dev/null 2>&1; then
   echo "Docker is not installed on this machine."
-  read -r -p "Install Docker Engine using Docker's official convenience script (get.docker.com)? [y/N] " install_docker
+  read -r -p "Install Docker Engine and Docker Compose now? [y/N] " install_docker
   if [[ "${install_docker:-N}" =~ ^[Yy]$ ]]; then
-    curl -fsSL https://get.docker.com | run_root sh
-    if [[ "$(id -u)" -ne 0 ]]; then
-      run_root usermod -aG docker "${USER}" || true
-    fi
+    install_docker_engine
   else
     fatal "Docker is required. Install Docker Engine + Compose plugin and re-run."
   fi
@@ -60,13 +80,31 @@ if ! docker info >/dev/null 2>&1; then
   if command -v sudo >/dev/null 2>&1 && sudo docker info >/dev/null 2>&1; then
     DOCKER_CMD=(sudo docker)
     warn "Using 'sudo docker' because your user cannot access the Docker socket without sudo."
+  elif command -v systemctl >/dev/null 2>&1; then
+    info "Docker daemon is not running — starting docker.service..."
+    run_root systemctl start docker || true
+    if docker info >/dev/null 2>&1; then
+      DOCKER_CMD=(docker)
+    elif command -v sudo >/dev/null 2>&1 && sudo docker info >/dev/null 2>&1; then
+      DOCKER_CMD=(sudo docker)
+    else
+      fatal "Cannot communicate with the Docker daemon. Ensure Docker is running (sudo systemctl start docker)."
+    fi
   else
     fatal "Cannot communicate with the Docker daemon. Ensure Docker is running (sudo systemctl start docker)."
   fi
 fi
 
 if ! "${DOCKER_CMD[@]}" compose version >/dev/null 2>&1; then
-  fatal "Docker Compose v2 plugin ('docker compose') is required. Install docker-compose-plugin and re-run."
+  if command -v pacman >/dev/null 2>&1; then
+    read -r -p "Docker Compose plugin is missing. Install 'docker-compose' via pacman now? [Y/n] " install_compose
+    if [[ "${install_compose:-Y}" =~ ^[Yy]$ ]]; then
+      run_root pacman -Sy --noconfirm --needed docker-compose
+    fi
+  fi
+  if ! "${DOCKER_CMD[@]}" compose version >/dev/null 2>&1; then
+    fatal "Docker Compose v2 plugin ('docker compose') is required. Install docker-compose-plugin (or docker-compose on Arch/CachyOS) and re-run."
+  fi
 fi
 ok "Prerequisites verified ($(git --version | head -n1), $("${DOCKER_CMD[@]}" compose version))."
 
