@@ -122,6 +122,7 @@ func run(logger *slog.Logger) error {
 		}
 	}
 	apiSrv := api.NewServer(st, policy, disc, webFS)
+	apiSrv.SetDataDir(cfg.DataDir)
 	apiSrv.SetDevicesService(devSvc)
 	apiSrv.SetMetricsService(metSvc)
 	apiSrv.SetSyslogAndAlertServices(sysSvc, alrtEng)

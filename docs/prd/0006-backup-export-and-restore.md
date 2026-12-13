@@ -1,6 +1,6 @@
 # PRD 0006: Secret Key Isolation, Portable Backup/Export & Seamless Host Migration (Epic)
 
-- **Status:** Draft (Milestone 1 Implemented)
+- **Status:** Implemented
 - **Author:** @jyeager
 - **Created:** 2026-12-12
 - **Updated:** 2026-12-12
@@ -128,11 +128,11 @@ Users need:
 ## 8. Acceptance Criteria
 
 - [x] Master encryption key loads from a Docker secret (`/run/secrets/wrtpulse_master_key` / `WRTPULSE_SECRET_KEY_FILE`) separate from `/data/wrtpulse.db`, `deploy/install.sh` prompts for or generates the key, and Admins can inspect separation status and retrieve a backup copy in Settings (audit-logged).
-- [ ] An Admin can export a passphrase-protected (or master-key-protected) `.wrtpulse-backup.enc` archive containing all nodes, credentials, VLAN/DHCP/Wi-Fi metadata, unmanaged topology devices, manual/confirmed links, saved topology layout, curated devices, auth/allowlist, reverse proxy/DDNS, syslog sources/aliases, alert channels/rules, and settings.
-- [ ] Uploading a backup on a **fresh `wrtpulse` instance with a brand-new master encryption key** shows an accurate Dry-Run Preview, decrypts the archive using the backup passphrase (or source key), re-encrypts all secrets with the new host's master key, and restores the full environment atomically.
-- [ ] Restoring automatically creates a pre-restore SQLite safety snapshot (`VACUUM INTO`), rolls back cleanly with zero corruption on invalid/tampered archives or wrong passphrases, and hot-reloads active services without requiring a container restart.
-- [ ] Optional redacted export strips all credentials/secrets cleanly while preserving topology, layout, device names, and alert rule definitions.
-- [ ] Unit and integration tests verify full export → cross-key import round-trips across all categories, tamper detection, wrong-passphrase rejection, selective category restore, and schema compatibility using anonymized fixtures.
+- [x] An Admin can export a passphrase-protected (or master-key-protected) `.wrtpulse-backup.enc` archive containing all nodes, credentials, VLAN/DHCP/Wi-Fi metadata, unmanaged topology devices, manual/confirmed links, saved topology layout, curated devices, auth/allowlist, reverse proxy/DDNS, syslog sources/aliases, alert channels/rules, and settings.
+- [x] Uploading a backup on a **fresh `wrtpulse` instance with a brand-new master encryption key** shows an accurate Dry-Run Preview, decrypts the archive using the backup passphrase (or source key), re-encrypts all secrets with the new host's master key, and restores the full environment atomically.
+- [x] Restoring automatically creates a pre-restore SQLite safety snapshot (`VACUUM INTO`), rolls back cleanly with zero corruption on invalid/tampered archives or wrong passphrases, and hot-reloads active services without requiring a container restart.
+- [x] Optional redacted export strips all credentials/secrets cleanly while preserving topology, layout, device names, and alert rule definitions.
+- [x] Unit and integration tests verify full export → cross-key import round-trips across all categories, tamper detection, wrong-passphrase rejection, selective category restore, and schema compatibility using anonymized fixtures.
 
 ## 9. Open Questions
 

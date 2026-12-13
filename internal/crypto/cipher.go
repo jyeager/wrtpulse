@@ -78,6 +78,58 @@ func (c *Cipher) Metadata() KeyMetadata {
 	}
 }
 
+// EncryptWithRawKey encrypts plaintext using an arbitrary 32-byte AES-256-GCM key.
+func EncryptWithRawKey(key, plaintext []byte) ([]byte, error) {
+	if len(key) != 32 {
+		return nil, fmt.Errorf("aes-256 key must be 32 bytes, got %d", len(key))
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, aead.NonceSize())
+	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+		return nil, fmt.Errorf("generate nonce: %w", err)
+	}
+	return aead.Seal(nonce, nonce, plaintext, nil), nil
+}
+
+// DecryptWithRawKey decrypts output produced by EncryptWithRawKey.
+func DecryptWithRawKey(key, sealed []byte) ([]byte, error) {
+	if len(key) != 32 {
+		return nil, fmt.Errorf("aes-256 key must be 32 bytes, got %d", len(key))
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	nonceSize := aead.NonceSize()
+	if len(sealed) < nonceSize {
+		return nil, errors.New("ciphertext shorter than nonce")
+	}
+	nonce, payload := sealed[:nonceSize], sealed[nonceSize:]
+	plain, err := aead.Open(nil, nonce, payload, nil)
+	if err != nil {
+		return nil, fmt.Errorf("decrypt payload: %w", err)
+	}
+	return plain, nil
+}
+
+// ExportRawKey returns a copy of the active 32-byte AES-256 key.
+func (c *Cipher) ExportRawKey() []byte {
+	out := make([]byte, len(c.rawKey))
+	copy(out, c.rawKey)
+	return out
+}
+
 // ExportKeyBase64 returns the canonical 32-byte base64-encoded master key for admin backup.
 func (c *Cipher) ExportKeyBase64() string {
 	return base64.StdEncoding.EncodeToString(c.rawKey)
@@ -145,6 +197,11 @@ func LoadMasterKey(dataDir, envKey, secretKeyFile string) (*Cipher, error) {
 		return nil, fmt.Errorf("write master keyfile %q: %w", keyPath, err)
 	}
 	return newFromKeyWithMeta(key, "data_keyfile", keyPath)
+}
+
+// DeriveKey accepts either a base64-encoded 32-byte key or hashes an arbitrary passphrase into 32 bytes.
+func DeriveKey(raw string) []byte {
+	return deriveKey(raw)
 }
 
 // deriveKey accepts either a base64-encoded 32-byte key or hashes an arbitrary passphrase.

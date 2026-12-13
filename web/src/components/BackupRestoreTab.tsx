@@ -1,0 +1,508 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Checkbox,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  FormControlLabel,
+  IconButton,
+  InputAdornment,
+  Radio,
+  RadioGroup,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+} from '@mui/material';
+import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
+import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
+import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
+import RestoreOutlinedIcon from '@mui/icons-material/RestoreOutlined';
+import StorageOutlinedIcon from '@mui/icons-material/StorageOutlined';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
+import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
+
+import { api, BackupCategory, BackupInspectResult, BackupRestoreResult } from '../api/client';
+import { EncryptionKeyCard } from './EncryptionKeyCard';
+
+interface BackupRestoreTabProps {
+  onToast?: (msg: string) => void;
+  onRestored?: () => Promise<void> | void;
+}
+
+function triggerDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+export function BackupRestoreTab({ onToast, onRestored }: BackupRestoreTabProps) {
+  const [categories, setCategories] = useState<BackupCategory[]>([]);
+  const [selectedExportCats, setSelectedExportCats] = useState<string[]>([]);
+  const [keyMode, setKeyMode] = useState<'passphrase' | 'master_key'>('passphrase');
+  const [exportPassphrase, setExportPassphrase] = useState('');
+  const [exportPassConfirm, setExportPassConfirm] = useState('');
+  const [showExportPass, setShowExportPass] = useState(false);
+  const [redactSecrets, setRedactSecrets] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [snapshotting, setSnapshotting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  // Restore state
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [restoreSecret, setRestoreSecret] = useState('');
+  const [showRestoreSecret, setShowRestoreSecret] = useState(false);
+  const [inspecting, setInspecting] = useState(false);
+  const [inspectError, setInspectError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<BackupInspectResult | null>(null);
+  const [selectedRestoreCats, setSelectedRestoreCats] = useState<string[]>([]);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [restoreResult, setRestoreResult] = useState<BackupRestoreResult | null>(null);
+
+  useEffect(() => {
+    void api
+      .listBackupCategories()
+      .then((res) => {
+        setCategories(res.categories);
+        setSelectedExportCats(res.categories.filter((c) => c.default_include).map((c) => c.id));
+      })
+      .catch((err) => setExportError(err instanceof Error ? err.message : 'Failed to load backup categories'));
+  }, []);
+
+  const toggleExportCat = (id: string) => {
+    setSelectedExportCats((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const toggleRestoreCat = (id: string) => {
+    setSelectedRestoreCats((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const passMismatch = keyMode === 'passphrase' && exportPassConfirm !== '' && exportPassphrase !== exportPassConfirm;
+  const passTooShort = keyMode === 'passphrase' && exportPassphrase.length > 0 && exportPassphrase.length < 8;
+  const canExport =
+    selectedExportCats.length > 0 &&
+    (keyMode === 'master_key' || (exportPassphrase.length >= 8 && exportPassphrase === exportPassConfirm));
+
+  const handleExport = async () => {
+    setExportError(null);
+    setExporting(true);
+    try {
+      const { blob, filename } = await api.exportBackup({
+        categories: selectedExportCats,
+        key_mode: keyMode,
+        passphrase: keyMode === 'passphrase' ? exportPassphrase : undefined,
+        redact_secrets: redactSecrets,
+      });
+      triggerDownload(blob, filename);
+      onToast?.(`Exported ${filename}`);
+      setExportPassphrase('');
+      setExportPassConfirm('');
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Failed to export backup');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleSnapshot = async () => {
+    setExportError(null);
+    setSnapshotting(true);
+    try {
+      const { blob, filename } = await api.downloadSQLiteSnapshot();
+      triggerDownload(blob, filename);
+      onToast?.(`Downloaded SQLite snapshot ${filename}`);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Failed to download SQLite snapshot');
+    } finally {
+      setSnapshotting(false);
+    }
+  };
+
+  const handleInspect = async () => {
+    if (!uploadFile) return;
+    setInspectError(null);
+    setRestoreResult(null);
+    setInspecting(true);
+    try {
+      const res = await api.inspectBackup(uploadFile, restoreSecret, restoreSecret);
+      setPreview(res);
+      setSelectedRestoreCats(res.categories.filter((c) => c.included).map((c) => c.id));
+    } catch (err) {
+      setPreview(null);
+      setInspectError(err instanceof Error ? err.message : 'Failed to inspect backup archive');
+    } finally {
+      setInspecting(false);
+    }
+  };
+
+  const handleRestore = async () => {
+    if (!uploadFile || !preview) return;
+    setRestoring(true);
+    setInspectError(null);
+    try {
+      const res = await api.restoreBackup(uploadFile, restoreSecret, restoreSecret, selectedRestoreCats);
+      setRestoreResult(res);
+      setConfirmOpen(false);
+      onToast?.(`Restored ${res.total_rows} records across ${res.restored_categories.length} categories`);
+      await onRestored?.();
+    } catch (err) {
+      setConfirmOpen(false);
+      setInspectError(err instanceof Error ? err.message : 'Failed to restore backup');
+    } finally {
+      setRestoring(false);
+    }
+  };
+
+  return (
+    <Stack spacing={2.5}>
+      <Alert severity="info">
+        Export a portable encrypted archive (<code>.wrtpulse-backup.enc</code>) to back up or seamlessly move{' '}
+        <strong>wrtpulse</strong> to a new device. When moving between hosts with different Docker secret master keys,
+        secrets are automatically decrypted and re-encrypted under the new host&apos;s master key on import.
+      </Alert>
+
+      {/* Master Encryption Key Status & Backup */}
+      <EncryptionKeyCard onToast={onToast} />
+
+      {/* EXPORT PORTABLE BACKUP */}
+      <Card variant="outlined">
+        <CardContent>
+          <Stack spacing={2}>
+            <Box>
+              <Typography variant="h6">Export Portable Backup</Typography>
+              <Typography variant="body2" color="text.secondary">
+                Select what to include in your encrypted backup archive. Core configuration, nodes, topology, device
+                labels, auth/proxy config, and alert rules are pre-selected.
+              </Typography>
+            </Box>
+
+            {exportError && (
+              <Alert severity="error" onClose={() => setExportError(null)}>
+                {exportError}
+              </Alert>
+            )}
+
+            <Stack spacing={0.5}>
+              {categories.map((cat) => (
+                <FormControlLabel
+                  key={cat.id}
+                  control={
+                    <Checkbox
+                      size="small"
+                      checked={selectedExportCats.includes(cat.id)}
+                      onChange={() => toggleExportCat(cat.id)}
+                    />
+                  }
+                  label={
+                    <Box>
+                      <Typography variant="body2" fontWeight={600} component="span">
+                        {cat.label}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        {cat.description}
+                      </Typography>
+                    </Box>
+                  }
+                  sx={{ alignItems: 'flex-start', '& .MuiCheckbox-root': { pt: 0.25 } }}
+                />
+              ))}
+            </Stack>
+
+            <Divider />
+
+            <Stack spacing={1.5}>
+              <Typography variant="subtitle2">Archive Encryption</Typography>
+              <RadioGroup
+                row
+                value={keyMode}
+                onChange={(_, v) => setKeyMode(v as 'passphrase' | 'master_key')}
+              >
+                <FormControlLabel
+                  value="passphrase"
+                  control={<Radio size="small" />}
+                  label="Protect with Backup Passphrase (Recommended for Moving Devices)"
+                />
+                <FormControlLabel
+                  value="master_key"
+                  control={<Radio size="small" />}
+                  label="Encrypt with Active Master Key"
+                />
+              </RadioGroup>
+
+              {keyMode === 'passphrase' && (
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                  <TextField
+                    label="Backup Passphrase (min 8 chars)"
+                    size="small"
+                    fullWidth
+                    type={showExportPass ? 'text' : 'password'}
+                    value={exportPassphrase}
+                    onChange={(e) => setExportPassphrase(e.target.value)}
+                    error={passTooShort}
+                    helperText={passTooShort ? 'Passphrase must be at least 8 characters' : 'Derived with Argon2id + AES-256-GCM'}
+                    slotProps={{
+                      input: {
+                        endAdornment: (
+                          <InputAdornment position="end">
+                            <IconButton size="small" onClick={() => setShowExportPass((v) => !v)} edge="end">
+                              {showExportPass ? <VisibilityOffOutlinedIcon fontSize="small" /> : <VisibilityOutlinedIcon fontSize="small" />}
+                            </IconButton>
+                          </InputAdornment>
+                        ),
+                      },
+                    }}
+                  />
+                  <TextField
+                    label="Confirm Passphrase"
+                    size="small"
+                    fullWidth
+                    type={showExportPass ? 'text' : 'password'}
+                    value={exportPassConfirm}
+                    onChange={(e) => setExportPassConfirm(e.target.value)}
+                    error={passMismatch}
+                    helperText={passMismatch ? 'Passphrases do not match' : ' '}
+                  />
+                </Stack>
+              )}
+
+              <FormControlLabel
+                control={<Checkbox size="small" checked={redactSecrets} onChange={(e) => setRedactSecrets(e.target.checked)} />}
+                label="Redact secrets (strip router passwords, SSH keys, OAuth secrets, and webhook tokens)"
+              />
+            </Stack>
+
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', sm: 'center' }}>
+              <Button
+                variant="contained"
+                startIcon={<DownloadOutlinedIcon />}
+                disabled={!canExport || exporting}
+                onClick={() => void handleExport()}
+              >
+                {exporting ? 'Exporting…' : 'Download Portable Backup'}
+              </Button>
+              <Button
+                variant="outlined"
+                startIcon={<StorageOutlinedIcon />}
+                disabled={snapshotting}
+                onClick={() => void handleSnapshot()}
+              >
+                {snapshotting ? 'Creating Snapshot…' : 'Download Full SQLite Snapshot (.db)'}
+              </Button>
+            </Stack>
+          </Stack>
+        </CardContent>
+      </Card>
+
+      {/* IMPORT & RESTORE */}
+      <Card variant="outlined">
+        <CardContent>
+          <Stack spacing={2}>
+            <Box>
+              <Typography variant="h6">Import &amp; Restore Backup</Typography>
+              <Typography variant="body2" color="text.secondary">
+                Upload a <code>.wrtpulse-backup.enc</code> archive to inspect its contents (dry run) before applying. An
+                automatic SQLite safety snapshot is saved to <code>/data/backups/</code> before any changes are written.
+              </Typography>
+            </Box>
+
+            {inspectError && (
+              <Alert severity="error" onClose={() => setInspectError(null)}>
+                {inspectError}
+              </Alert>
+            )}
+
+            {restoreResult && (
+              <Alert severity="success">
+                <strong>Restore complete:</strong> Imported <strong>{restoreResult.total_rows}</strong> records across{' '}
+                {restoreResult.restored_categories.join(', ')}.
+                {restoreResult.safety_snapshot_path && (
+                  <>
+                    {' '}
+                    Pre-restore safety snapshot saved at <code>{restoreResult.safety_snapshot_path}</code>.
+                  </>
+                )}
+              </Alert>
+            )}
+
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', sm: 'center' }}>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".enc,.wrtpulse-backup.enc,application/json,application/octet-stream"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const f = e.target.files?.[0] ?? null;
+                  setUploadFile(f);
+                  setPreview(null);
+                  setInspectError(null);
+                  setRestoreResult(null);
+                }}
+              />
+              <Button
+                variant="outlined"
+                startIcon={<UploadFileOutlinedIcon />}
+                onClick={() => fileInputRef.current?.click()}
+                sx={{ flexShrink: 0 }}
+              >
+                {uploadFile ? uploadFile.name : 'Choose Backup File…'}
+              </Button>
+
+              <TextField
+                label="Backup Passphrase or Source Master Key (leave blank if same host key)"
+                size="small"
+                fullWidth
+                type={showRestoreSecret ? 'text' : 'password'}
+                value={restoreSecret}
+                onChange={(e) => setRestoreSecret(e.target.value)}
+                slotProps={{
+                  input: {
+                    endAdornment: (
+                      <InputAdornment position="end">
+                        <IconButton size="small" onClick={() => setShowRestoreSecret((v) => !v)} edge="end">
+                          {showRestoreSecret ? <VisibilityOffOutlinedIcon fontSize="small" /> : <VisibilityOutlinedIcon fontSize="small" />}
+                        </IconButton>
+                      </InputAdornment>
+                    ),
+                  },
+                }}
+              />
+
+              <Button
+                variant="contained"
+                startIcon={<FactCheckOutlinedIcon />}
+                disabled={!uploadFile || inspecting}
+                onClick={() => void handleInspect()}
+                sx={{ flexShrink: 0 }}
+              >
+                {inspecting ? 'Inspecting…' : 'Inspect (Dry Run)'}
+              </Button>
+            </Stack>
+
+            {preview && (
+              <Stack spacing={1.5} sx={{ pt: 1 }}>
+                <Divider />
+                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center">
+                  <Chip
+                    size="small"
+                    icon={preview.compatible ? <CheckCircleOutlineIcon /> : <WarningAmberOutlinedIcon />}
+                    color={preview.compatible ? 'success' : 'error'}
+                    label={preview.compatible ? `Compatible (Schema v${preview.schema_version})` : `Incompatible (v${preview.schema_version} > v${preview.current_schema_version})`}
+                  />
+                  <Chip size="small" variant="outlined" label={`Created: ${new Date(preview.created_at).toLocaleString()}`} />
+                  <Chip size="small" variant="outlined" label={`Key Mode: ${preview.key_mode}`} />
+                  <Chip size="small" variant="outlined" label={`Source Key: ${preview.source_key_fingerprint}`} />
+                  {preview.redacted && <Chip size="small" color="warning" label="Secrets Redacted" />}
+                </Stack>
+
+                {preview.warnings?.map((w, i) => (
+                  <Alert key={i} severity="warning">
+                    {w}
+                  </Alert>
+                ))}
+
+                <TableContainer>
+                  <Table size="small">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell padding="checkbox">Restore</TableCell>
+                        <TableCell>Category</TableCell>
+                        <TableCell align="right">Records</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {preview.categories
+                        .filter((c) => c.included)
+                        .map((c) => (
+                          <TableRow key={c.id} hover>
+                            <TableCell padding="checkbox">
+                              <Checkbox
+                                size="small"
+                                checked={selectedRestoreCats.includes(c.id)}
+                                onChange={() => toggleRestoreCat(c.id)}
+                              />
+                            </TableCell>
+                            <TableCell>
+                              <Typography variant="body2" fontWeight={600}>
+                                {c.label}
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary">
+                                {Object.entries(c.table_counts)
+                                  .filter(([, n]) => n > 0)
+                                  .map(([t, n]) => `${t}: ${n}`)
+                                  .join(' · ') || 'No rows'}
+                              </Typography>
+                            </TableCell>
+                            <TableCell align="right">
+                              <Chip size="small" label={c.total_rows} />
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+
+                <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <Button
+                    variant="contained"
+                    color="warning"
+                    startIcon={<RestoreOutlinedIcon />}
+                    disabled={!preview.compatible || selectedRestoreCats.length === 0 || restoring}
+                    onClick={() => setConfirmOpen(true)}
+                  >
+                    Restore Selected ({selectedRestoreCats.length} categories)
+                  </Button>
+                </Box>
+              </Stack>
+            )}
+          </Stack>
+        </CardContent>
+      </Card>
+
+      <Dialog open={confirmOpen} onClose={() => !restoring && setConfirmOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Confirm Backup Restore</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1.5} sx={{ mt: 0.5 }}>
+            <Alert severity="warning">
+              This will atomically replace the selected categories in this <code>wrtpulse</code> instance with the
+              contents of <strong>{uploadFile?.name}</strong>. A pre-restore SQLite safety snapshot will be saved to{' '}
+              <code>/data/backups/</code> first.
+            </Alert>
+            <Typography variant="body2">
+              Categories to restore: <strong>{selectedRestoreCats.join(', ')}</strong>
+            </Typography>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmOpen(false)} disabled={restoring}>
+            Cancel
+          </Button>
+          <Button variant="contained" color="warning" onClick={() => void handleRestore()} disabled={restoring}>
+            {restoring ? 'Restoring…' : 'Confirm & Restore'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Stack>
+  );
+}

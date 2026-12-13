@@ -32,6 +32,7 @@ type Server struct {
 	oauth        *auth.OAuthManager
 	loginLimiter *auth.RateLimiter
 	reverseProxy *reverseproxy.Service
+	dataDir      string
 	webFS        fs.FS
 	mux          *http.ServeMux
 }
@@ -61,6 +62,11 @@ func NewServer(s *store.Store, policy *auth.Policy, disc *discovery.Service, web
 	}
 	srv.registerRoutes()
 	return srv
+}
+
+// SetDataDir sets the runtime data directory (used for pre-restore SQLite safety snapshots).
+func (s *Server) SetDataDir(dir string) {
+	s.dataDir = dir
 }
 
 // SetDevicesService attaches a custom data-dir-backed Connected Devices service.
@@ -116,6 +122,13 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/v1/auth/audit", s.policy.RequireAdmin(http.HandlerFunc(s.handleListAuthAudit)))
 	s.mux.Handle("GET /api/v1/settings/encryption", s.policy.RequireAdmin(http.HandlerFunc(s.handleGetEncryptionStatus)))
 	s.mux.Handle("POST /api/v1/settings/encryption/backup", s.policy.RequireAdmin(http.HandlerFunc(s.handleRetrieveEncryptionKeyBackup)))
+
+	// Portable Backup/Export & Atomic Restore (PRD 0006 — strictly RequireAdmin).
+	s.mux.Handle("GET /api/v1/backup/categories", s.policy.RequireAdmin(http.HandlerFunc(s.handleListBackupCategories)))
+	s.mux.Handle("POST /api/v1/backup/export", s.policy.RequireAdmin(http.HandlerFunc(s.handleExportBackup)))
+	s.mux.Handle("POST /api/v1/backup/snapshot", s.policy.RequireAdmin(http.HandlerFunc(s.handleDownloadSQLiteSnapshot)))
+	s.mux.Handle("POST /api/v1/backup/inspect", s.policy.RequireAdmin(http.HandlerFunc(s.handleInspectBackup)))
+	s.mux.Handle("POST /api/v1/backup/restore", s.policy.RequireAdmin(http.HandlerFunc(s.handleRestoreBackup)))
 
 	// OpenWRT Reverse Proxy, TLS ACME & DDNS endpoints (strictly RequireAdmin).
 	s.mux.Handle("GET /api/v1/reverse-proxy/config", s.policy.RequireAdmin(http.HandlerFunc(s.handleGetReverseProxyConfig)))

@@ -382,6 +382,46 @@ export interface EncryptionKeyBackup {
   filename: string;
 }
 
+export interface BackupCategory {
+  id: string;
+  label: string;
+  description: string;
+  default_include: boolean;
+  tables: string[];
+}
+
+export interface BackupCategoryPreview {
+  id: string;
+  label: string;
+  description: string;
+  included: boolean;
+  total_rows: number;
+  table_counts: Record<string, number>;
+}
+
+export interface BackupInspectResult {
+  format_version: number;
+  schema_version: number;
+  current_schema_version: number;
+  compatible: boolean;
+  created_at: string;
+  key_mode: string;
+  source_key_fingerprint: string;
+  same_master_key: boolean;
+  redacted: boolean;
+  categories: BackupCategoryPreview[];
+  warnings: string[];
+}
+
+export interface BackupRestoreResult {
+  restored_categories: string[];
+  table_counts: Record<string, number>;
+  total_rows: number;
+  safety_snapshot_path?: string;
+  redacted: boolean;
+  auth_configured: boolean;
+}
+
 export interface AuthAuditEntry {
   id: string;
   ts: string;
@@ -995,6 +1035,81 @@ export const api = {
   getEncryptionStatus: () => request<EncryptionKeyStatus>('/api/v1/settings/encryption'),
   retrieveEncryptionKeyBackup: () =>
     request<EncryptionKeyBackup>('/api/v1/settings/encryption/backup', { method: 'POST' }),
+
+  // Phase 7: Portable Backup/Export & Atomic Restore (PRD 0006)
+  listBackupCategories: () => request<{ categories: BackupCategory[] }>('/api/v1/backup/categories'),
+  exportBackup: async (opts: {
+    categories: string[];
+    key_mode: 'passphrase' | 'master_key';
+    passphrase?: string;
+    redact_secrets?: boolean;
+  }): Promise<{ blob: Blob; filename: string }> => {
+    const resp = await fetch('/api/v1/backup/export', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(opts),
+    });
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({}));
+      throw new ApiError(resp.status, (body as { error?: string }).error || `Export failed (${resp.status})`);
+    }
+    const cd = resp.headers.get('Content-Disposition') || '';
+    const m = /filename="([^"]+)"/.exec(cd);
+    return { blob: await resp.blob(), filename: m?.[1] || 'wrtpulse-backup.wrtpulse-backup.enc' };
+  },
+  downloadSQLiteSnapshot: async (): Promise<{ blob: Blob; filename: string }> => {
+    const resp = await fetch('/api/v1/backup/snapshot', {
+      method: 'POST',
+      credentials: 'same-origin',
+    });
+    if (!resp.ok) {
+      const body = await resp.json().catch(() => ({}));
+      throw new ApiError(resp.status, (body as { error?: string }).error || `Snapshot failed (${resp.status})`);
+    }
+    const cd = resp.headers.get('Content-Disposition') || '';
+    const m = /filename="([^"]+)"/.exec(cd);
+    return { blob: await resp.blob(), filename: m?.[1] || 'wrtpulse-snapshot.db' };
+  },
+  inspectBackup: async (file: File, passphrase: string, sourceMasterKey: string): Promise<BackupInspectResult> => {
+    const form = new FormData();
+    form.append('file', file);
+    if (passphrase) form.append('passphrase', passphrase);
+    if (sourceMasterKey) form.append('source_master_key', sourceMasterKey);
+    const resp = await fetch('/api/v1/backup/inspect', {
+      method: 'POST',
+      credentials: 'same-origin',
+      body: form,
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      throw new ApiError(resp.status, (body as { error?: string }).error || `Inspect failed (${resp.status})`);
+    }
+    return body as BackupInspectResult;
+  },
+  restoreBackup: async (
+    file: File,
+    passphrase: string,
+    sourceMasterKey: string,
+    categories: string[],
+  ): Promise<BackupRestoreResult> => {
+    const form = new FormData();
+    form.append('file', file);
+    if (passphrase) form.append('passphrase', passphrase);
+    if (sourceMasterKey) form.append('source_master_key', sourceMasterKey);
+    if (categories.length > 0) form.append('categories', categories.join(','));
+    form.append('confirm', 'true');
+    const resp = await fetch('/api/v1/backup/restore', {
+      method: 'POST',
+      credentials: 'same-origin',
+      body: form,
+    });
+    const body = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      throw new ApiError(resp.status, (body as { error?: string }).error || `Restore failed (${resp.status})`);
+    }
+    return body as BackupRestoreResult;
+  },
 
   getReverseProxyConfig: () => request<ReverseProxyConfig>('/api/v1/reverse-proxy/config'),
   updateReverseProxyConfig: (input: ReverseProxyConfigUpdate) =>

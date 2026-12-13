@@ -56,6 +56,7 @@ import AutoFixHighOutlinedIcon from '@mui/icons-material/AutoFixHighOutlined';
 import DevicesOutlinedIcon from '@mui/icons-material/DevicesOutlined';
 import SpeedOutlinedIcon from '@mui/icons-material/SpeedOutlined';
 import ArticleOutlinedIcon from '@mui/icons-material/ArticleOutlined';
+import BackupOutlinedIcon from '@mui/icons-material/BackupOutlined';
 import CloudDownloadOutlinedIcon from '@mui/icons-material/CloudDownloadOutlined';
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
 
@@ -84,6 +85,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { SyslogSettingsTab } from '../components/SyslogSettingsTab';
 import { EncryptionKeyCard } from '../components/EncryptionKeyCard';
+import { BackupRestoreTab } from '../components/BackupRestoreTab';
 
 const DDNS_PROVIDERS = [
   { value: 'duckdns.org', label: 'DuckDNS (duckdns.org)' },
@@ -684,6 +686,7 @@ export function SettingsPage() {
           <Tab icon={<DevicesOutlinedIcon />} iconPosition="start" label="Devices & MAC OUI" />
           <Tab icon={<SpeedOutlinedIcon />} iconPosition="start" label="Metrics & GeoIP" />
           <Tab icon={<ArticleOutlinedIcon />} iconPosition="start" label="Syslog & Retention" />
+          <Tab icon={<BackupOutlinedIcon />} iconPosition="start" label="Backup & Restore" />
         </Tabs>
       </Box>
 
@@ -1988,6 +1991,15 @@ export function SettingsPage() {
             </Stack>
           )}
           {tab === 6 && <SyslogSettingsTab />}
+          {tab === 7 && (
+            <BackupRestoreTab
+              onToast={setToast}
+              onRestored={async () => {
+                await loadAll();
+                await refreshAuth();
+              }}
+            />
+          )}
         </>
       )}
 

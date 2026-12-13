@@ -30,7 +30,7 @@ Copy [`TEMPLATE.md`](TEMPLATE.md) when starting a new PRD.
 | `0003` | [Overall System Metrics, Per-Node Telemetry & External Connections Map (Epic)](0003-system-and-node-metrics.md) | Implemented |
 | `0004` | [Syslog Ingestion, Log Explorer & Unified Multi-Channel Alerting (Epic)](0004-syslog-ingestion-and-alerting.md) | Implemented |
 | `0005` | [Authentication, External Access & OpenWRT Reverse Proxy Deployment (Epic)](0005-auth-and-reverse-proxy.md) | Implemented |
-| `0006` | [Secret Key Isolation, Portable Backup/Export & Seamless Host Migration (Epic)](0006-backup-export-and-restore.md) | Draft (M1 Implemented) |
+| `0006` | [Secret Key Isolation, Portable Backup/Export & Seamless Host Migration (Epic)](0006-backup-export-and-restore.md) | Implemented |
 
 ## Recommended Implementation Order
 
