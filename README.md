@@ -14,12 +14,19 @@ Self-hosted OpenWRT network monitoring dashboard, topology visualizer, syslog ex
 
 ## Quick Install (Linux Docker)
 
-Clone the repository (or download `deploy/install.sh` directly) and run the interactive installer:
-
+### Option 1: Clone & Run (Recommended)
 ```bash
 git clone https://github.com/jyeager/wrtpulse.git /opt/wrtpulse
 cd /opt/wrtpulse
 ./deploy/install.sh
+```
+
+### Option 2: Standalone Bootstrap Script
+Download and run `deploy/install.sh` directly — it will prompt for an install directory (default `/opt/wrtpulse`) and clone the repository automatically:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/jyeager/wrtpulse/main/deploy/install.sh -o /tmp/wrtpulse-install.sh
+bash /tmp/wrtpulse-install.sh
 ```
 
 The installer will:
