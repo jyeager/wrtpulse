@@ -39,6 +39,9 @@ import PlayArrowOutlinedIcon from '@mui/icons-material/PlayArrowOutlined';
 import WifiOutlinedIcon from '@mui/icons-material/WifiOutlined';
 import SettingsEthernetOutlinedIcon from '@mui/icons-material/SettingsEthernetOutlined';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
+import ZoomInIcon from '@mui/icons-material/ZoomIn';
+import ZoomOutIcon from '@mui/icons-material/ZoomOut';
+import CenterFocusStrongIcon from '@mui/icons-material/CenterFocusStrong';
 
 import {
   api,
@@ -49,6 +52,7 @@ import {
 } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { vlanColor } from './vlanColors';
+import { TimeSeriesChart } from './TimeSeriesChart';
 
 const CATEGORIES = [
   'phone',
@@ -122,6 +126,7 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
   // Live traffic SSE stream
   const [samples, setSamples] = useState<TrafficSample[]>([]);
   const [paused, setPaused] = useState(false);
+  const [zoomWindow, setZoomWindow] = useState<{ start: number; end: number } | null>(null);
 
   // One-click conntrack_acct modal
   const [conntrackDialogOpen, setConntrackDialogOpen] = useState(false);
@@ -139,6 +144,7 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
     setError(null);
     setSamples([]);
     setPaused(false);
+    setZoomWindow(null);
     void (async () => {
       try {
         const res = await api.getDevice(deviceId);
@@ -169,7 +175,7 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
     es.onmessage = (ev) => {
       try {
         const sample = JSON.parse(ev.data as string) as TrafficSample;
-        setSamples((prev) => [...prev.slice(-39), sample]);
+        setSamples((prev) => [...prev.slice(-299), sample]);
       } catch {
         // ignore malformed frame
       }
@@ -255,27 +261,63 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
     }
   };
 
-  // Build crisp SVG polyline points for RX (download) and TX (upload).
-  const chartWidth = 560;
-  const chartHeight = 130;
-  const maxBps = Math.max(
-    10_000,
-    ...samples.map((s) => Math.max(s.rx_bps, s.tx_bps)),
-  );
-  const buildPoints = (getter: (s: TrafficSample) => number) => {
-    if (samples.length === 0) return '';
-    const stepX = samples.length > 1 ? chartWidth / (samples.length - 1) : chartWidth;
-    return samples
-      .map((s, idx) => {
-        const x = idx * stepX;
-        const y = chartHeight - Math.min(1, getter(s) / maxBps) * (chartHeight - 12) - 4;
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-      })
-      .join(' ');
-  };
-
   const rxColor = theme.palette.primary.main;
   const txColor = theme.palette.success.main;
+
+  // Compute time domain & zoom bounds for live traffic samples (Zoom In stops at last 5 samples).
+  const sampleMs = samples.map((s) => Date.parse(s.ts)).filter((t) => Number.isFinite(t));
+  const fullStart = sampleMs.length > 0 ? sampleMs[0] : 0;
+  const fullEnd = sampleMs.length > 0 ? sampleMs[sampleMs.length - 1] : 0;
+  const hasDomain = sampleMs.length >= 2 && fullEnd > fullStart;
+  const fullSpan = hasDomain ? fullEnd - fullStart : 0;
+  const hasEnoughSamples = sampleMs.length >= 5;
+  const last5Start = hasEnoughSamples ? sampleMs[sampleMs.length - 5] : fullStart;
+  const minZoomSpanMs = hasEnoughSamples ? Math.max(4_000, fullEnd - last5Start) : fullSpan;
+
+  const viewStart = hasDomain && zoomWindow ? Math.max(fullStart, zoomWindow.start) : fullStart;
+  const viewEnd = hasDomain && zoomWindow ? Math.min(fullEnd, zoomWindow.end) : fullEnd;
+  const curViewSpan = hasDomain ? viewEnd - viewStart : 0;
+  const isZoomed = Boolean(hasDomain && zoomWindow && (viewStart > fullStart + 500 || viewEnd < fullEnd - 500));
+  const atLiveEdge = !hasDomain || Math.abs(fullEnd - viewEnd) < 5_000;
+  const canZoomIn = hasDomain && hasEnoughSamples && curViewSpan > minZoomSpanMs + 500;
+
+  const handleZoomIn = () => {
+    if (!canZoomIn) return;
+    const nextSpan = Math.max(minZoomSpanMs, curViewSpan * 0.5);
+    if (atLiveEdge) {
+      setZoomWindow({
+        start: Math.max(fullStart, fullEnd - nextSpan),
+        end: fullEnd,
+      });
+      return;
+    }
+    const center = (viewStart + viewEnd) / 2;
+    setZoomWindow({
+      start: Math.max(fullStart, center - nextSpan / 2),
+      end: Math.min(fullEnd, center + nextSpan / 2),
+    });
+  };
+
+  const handleZoomOut = () => {
+    if (!hasDomain || !isZoomed) return;
+    const nextSpan = curViewSpan * 2;
+    if (nextSpan >= fullSpan * 0.98) {
+      setZoomWindow(null);
+      return;
+    }
+    const center = (viewStart + viewEnd) / 2;
+    let s = center - nextSpan / 2;
+    let e = center + nextSpan / 2;
+    if (s < fullStart) {
+      e = Math.min(fullEnd, e + (fullStart - s));
+      s = fullStart;
+    }
+    if (e > fullEnd) {
+      s = Math.max(fullStart, s - (e - fullEnd));
+      e = fullEnd;
+    }
+    setZoomWindow({ start: s, end: e });
+  };
 
   return (
     <Drawer
@@ -375,11 +417,34 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
                     />
                   )}
                 </Stack>
-                <Tooltip title={paused ? 'Resume live polling' : 'Pause live polling'}>
-                  <IconButton size="small" onClick={() => setPaused((p) => !p)}>
-                    {paused ? <PlayArrowOutlinedIcon fontSize="small" /> : <PauseOutlinedIcon fontSize="small" />}
-                  </IconButton>
-                </Tooltip>
+                <Stack direction="row" alignItems="center" spacing={0.25}>
+                  <Tooltip title={canZoomIn ? 'Zoom in (stops at last 5 samples)' : 'At maximum zoom (or need 5+ samples)'}>
+                    <span>
+                      <IconButton size="small" onClick={handleZoomIn} disabled={!canZoomIn} aria-label="Zoom in live traffic">
+                        <ZoomInIcon fontSize="small" />
+                      </IconButton>
+                    </span>
+                  </Tooltip>
+                  <Tooltip title="Zoom out">
+                    <span>
+                      <IconButton size="small" onClick={handleZoomOut} disabled={!isZoomed} aria-label="Zoom out live traffic">
+                        <ZoomOutIcon fontSize="small" />
+                      </IconButton>
+                    </span>
+                  </Tooltip>
+                  <Tooltip title="Reset zoom to full live window">
+                    <span>
+                      <IconButton size="small" onClick={() => setZoomWindow(null)} disabled={!isZoomed} aria-label="Reset live traffic zoom">
+                        <CenterFocusStrongIcon fontSize="small" />
+                      </IconButton>
+                    </span>
+                  </Tooltip>
+                  <Tooltip title={paused ? 'Resume live polling' : 'Pause live polling'}>
+                    <IconButton size="small" onClick={() => setPaused((p) => !p)}>
+                      {paused ? <PlayArrowOutlinedIcon fontSize="small" /> : <PauseOutlinedIcon fontSize="small" />}
+                    </IconButton>
+                  </Tooltip>
+                </Stack>
               </Stack>
 
               <Stack direction="row" spacing={2.5} flexWrap="wrap" useFlexGap sx={{ mb: 1.25 }}>
@@ -417,21 +482,34 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
                 </Box>
               </Stack>
 
-              <Box sx={{ width: '100%', bgcolor: 'action.hover', borderRadius: 2, p: 1 }}>
-                <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} width="100%" height="130" style={{ display: 'block' }}>
-                  <line x1="0" y1={chartHeight / 2} x2={chartWidth} y2={chartHeight / 2} stroke={theme.palette.divider} strokeDasharray="3 3" />
-                  <line x1="0" y1={chartHeight - 4} x2={chartWidth} y2={chartHeight - 4} stroke={theme.palette.divider} />
-                  {samples.length > 1 && (
-                    <>
-                      <polyline fill="none" stroke={rxColor} strokeWidth="2.2" points={buildPoints((s) => s.rx_bps)} />
-                      <polyline fill="none" stroke={txColor} strokeWidth="2.2" points={buildPoints((s) => s.tx_bps)} />
-                    </>
-                  )}
-                  <text x="6" y="13" fontSize="10" fill={theme.palette.text.secondary}>
-                    Scale: {formatBps(maxBps)}
-                  </text>
-                </svg>
-              </Box>
+              <TimeSeriesChart
+                timestamps={samples.map((s) => s.ts)}
+                series={[
+                  {
+                    key: 'rx',
+                    label: 'Download (RX)',
+                    color: rxColor,
+                    values: samples.map((s) => s.rx_bps),
+                  },
+                  {
+                    key: 'tx',
+                    label: 'Upload (TX)',
+                    color: txColor,
+                    values: samples.map((s) => s.tx_bps),
+                  },
+                ]}
+                height={175}
+                minMaxY={10_000}
+                formatY={formatBps}
+                domainStartMs={hasDomain ? viewStart : undefined}
+                domainEndMs={hasDomain ? viewEnd : undefined}
+                onBrushZoom={(s, e) => setZoomWindow({ start: s, end: e })}
+                minBrushSpanMs={Math.max(4_000, minZoomSpanMs)}
+                emptyMessage="Collecting live traffic samples…"
+              />
+              <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5, textAlign: 'right' }}>
+                Hover to inspect values · click &amp; drag across chart to zoom in
+              </Typography>
 
               {latestSample?.notice && (
                 <Alert
