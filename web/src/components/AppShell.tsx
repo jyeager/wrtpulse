@@ -459,7 +459,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         component="main"
         sx={{
           flexGrow: 1,
-          width: isDesktop ? `calc(100% - ${DRAWER_WIDTH}px)` : '100%',
+          minWidth: 0,
+          maxWidth: '100%',
+          width: isDesktop ? `calc(100% - ${activeDrawerWidth}px)` : '100%',
           p: { xs: 2, sm: 3 },
           pb: isMobile ? 10 : 4,
         }}

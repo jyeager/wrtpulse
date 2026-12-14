@@ -473,7 +473,7 @@ export function TrafficAnalysisPage() {
             </Box>
           ) : (
             <TableContainer>
-              <Table size="small">
+              <Table size="small" sx={{ minWidth: 680 }}>
                 <TableHead>
                   <TableRow>
                     <TableCell sx={{ width: 40 }} />
@@ -612,7 +612,8 @@ export function TrafficAnalysisPage() {
                                     No nested records found.
                                   </Typography>
                                 ) : (
-                                  <Table size="small">
+                                  <TableContainer>
+                                    <Table size="small" sx={{ minWidth: 520 }}>
                                     <TableHead>
                                       <TableRow>
                                         <TableCell>{DIMENSIONS.find((d) => d.id === subDim)?.label}</TableCell>
@@ -655,6 +656,7 @@ export function TrafficAnalysisPage() {
                                       ))}
                                     </TableBody>
                                   </Table>
+                                  </TableContainer>
                                 )}
                               </Box>
                             </Collapse>

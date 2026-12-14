@@ -118,6 +118,47 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
             styleOverrides: {
               root: {
                 borderRadius: 16,
+                minWidth: 0,
+              },
+            },
+          },
+          MuiTableContainer: {
+            styleOverrides: {
+              root: {
+                width: '100%',
+                maxWidth: '100%',
+                overflowX: 'auto',
+                WebkitOverflowScrolling: 'touch',
+                scrollbarWidth: 'thin',
+                scrollbarColor:
+                  resolvedMode === 'dark'
+                    ? 'rgba(255, 255, 255, 0.28) rgba(255, 255, 255, 0.06)'
+                    : 'rgba(0, 0, 0, 0.28) rgba(0, 0, 0, 0.06)',
+                '&::-webkit-scrollbar': {
+                  height: 8,
+                  width: 8,
+                },
+                '&::-webkit-scrollbar-track': {
+                  backgroundColor:
+                    resolvedMode === 'dark' ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.06)',
+                  borderRadius: 4,
+                },
+                '&::-webkit-scrollbar-thumb': {
+                  backgroundColor:
+                    resolvedMode === 'dark' ? 'rgba(255, 255, 255, 0.28)' : 'rgba(0, 0, 0, 0.28)',
+                  borderRadius: 4,
+                },
+                '&::-webkit-scrollbar-thumb:hover': {
+                  backgroundColor:
+                    resolvedMode === 'dark' ? 'rgba(255, 255, 255, 0.45)' : 'rgba(0, 0, 0, 0.45)',
+                },
+              },
+            },
+          },
+          MuiTableCell: {
+            styleOverrides: {
+              head: {
+                whiteSpace: 'nowrap',
               },
             },
           },

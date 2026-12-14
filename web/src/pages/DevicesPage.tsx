@@ -562,7 +562,7 @@ export function DevicesPage() {
           </CardContent>
         ) : (
           <TableContainer>
-            <Table size="small">
+            <Table size="small" sx={{ minWidth: 860 }}>
               <TableHead>
                 <TableRow>
                   {canEdit && <TableCell padding="checkbox" />}
