@@ -20,6 +20,7 @@ import {
   Radio,
   RadioGroup,
   Stack,
+  Switch,
   Table,
   TableBody,
   TableCell,
@@ -102,6 +103,8 @@ export function BackupRestoreTab({ onToast, onRestored }: BackupRestoreTabProps)
   const [updateConfirmOpen, setUpdateConfirmOpen] = useState(false);
   const [triggeringUpdate, setTriggeringUpdate] = useState(false);
   const [showUpdateLogs, setShowUpdateLogs] = useState(true);
+  const [tailUpdateLog, setTailUpdateLog] = useState(true);
+  const updateLogRef = useRef<HTMLPreElement | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
 
@@ -115,6 +118,11 @@ export function BackupRestoreTab({ onToast, onRestored }: BackupRestoreTabProps)
     const t = window.setInterval(() => setNowTick(Date.now()), 1000);
     return () => window.clearInterval(t);
   }, [isUpdateInProgress]);
+
+  useEffect(() => {
+    if (!tailUpdateLog || !showUpdateLogs || !updateLogRef.current) return;
+    updateLogRef.current.scrollTop = updateLogRef.current.scrollHeight;
+  }, [updateStatus?.log_tail, showUpdateLogs, tailUpdateLog, isUpdateInProgress]);
 
   useEffect(() => {
     void api
@@ -687,6 +695,23 @@ export function BackupRestoreTab({ onToast, onRestored }: BackupRestoreTabProps)
                               Elapsed {elapsedLabel}
                             </Typography>
                           )}
+                          {showUpdateLogs && (
+                            <FormControlLabel
+                              sx={{ mr: 0, ml: 0 }}
+                              control={
+                                <Switch
+                                  size="small"
+                                  checked={tailUpdateLog}
+                                  onChange={(_, checked) => setTailUpdateLog(checked)}
+                                />
+                              }
+                              label={
+                                <Typography variant="caption" color="text.secondary">
+                                  Tail log
+                                </Typography>
+                              }
+                            />
+                          )}
                           <Button size="small" onClick={() => setShowUpdateLogs((v) => !v)}>
                             {showUpdateLogs ? 'Hide Log' : 'Show Log'}
                           </Button>
@@ -728,6 +753,7 @@ export function BackupRestoreTab({ onToast, onRestored }: BackupRestoreTabProps)
                       {showUpdateLogs && updateStatus.log_tail && updateStatus.log_tail.length > 0 && (
                         <Box
                           component="pre"
+                          ref={updateLogRef}
                           sx={{
                             m: 0,
                             p: 1.25,

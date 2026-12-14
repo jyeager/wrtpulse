@@ -40,10 +40,28 @@ import SpeedIcon from '@mui/icons-material/Speed';
 import ArticleOutlinedIcon from '@mui/icons-material/ArticleOutlined';
 import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
 
-import { api, NodeInput, NodeLogCounts, OpenWRTNode } from '../api/client';
+import { api, NodeHealthSummary, NodeInput, NodeLogCounts, OpenWRTNode } from '../api/client';
 import { NodeDialog } from '../components/NodeDialog';
 import { NodeMetricsDrawer } from '../components/NodeMetricsDrawer';
 import { useAuth } from '../context/AuthContext';
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes >= 1_073_741_824) return `${(bytes / 1_073_741_824).toFixed(2)} GB`;
+  if (bytes >= 1_048_576) return `${(bytes / 1_048_576).toFixed(0)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${Math.round(bytes)} B`;
+}
+
+function formatUptime(sec: number): string {
+  if (!Number.isFinite(sec) || sec <= 0) return '—';
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}m`;
+  return `${m}m`;
+}
 
 export function NodesPage() {
   const theme = useTheme();
@@ -54,6 +72,7 @@ export function NodesPage() {
 
   const [nodes, setNodes] = useState<OpenWRTNode[]>([]);
   const [logCounts, setLogCounts] = useState<Record<string, NodeLogCounts>>({});
+  const [healthByNode, setHealthByNode] = useState<Record<string, NodeHealthSummary>>({});
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [scanningAll, setScanningAll] = useState(false);
@@ -71,9 +90,10 @@ export function NodesPage() {
   const loadNodes = useCallback(async () => {
     try {
       setError(null);
-      const [data, sum] = await Promise.all([
+      const [data, sum, ov] = await Promise.all([
         api.listNodes(),
         api.getLogsSummary(24).catch(() => null),
+        api.getMetricsOverview('1h').catch(() => null),
       ]);
       setNodes(data.nodes);
       if (sum && Array.isArray(sum.by_node)) {
@@ -82,6 +102,13 @@ export function NodesPage() {
           if (c.node_id) map[c.node_id] = c;
         }
         setLogCounts(map);
+      }
+      if (ov && Array.isArray(ov.node_health)) {
+        const hMap: Record<string, NodeHealthSummary> = {};
+        for (const h of ov.node_health) {
+          if (h.node_id) hMap[h.node_id] = h;
+        }
+        setHealthByNode(hMap);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load nodes');
@@ -92,7 +119,65 @@ export function NodesPage() {
 
   useEffect(() => {
     void loadNodes();
+    const timer = window.setInterval(() => {
+      void loadNodes();
+    }, 30_000);
+    return () => window.clearInterval(timer);
   }, [loadNodes]);
+
+  const renderNodeHealth = (nodeID: string) => {
+    const h = healthByNode[nodeID];
+    if (!h || !h.has_metrics) {
+      return (
+        <Typography variant="caption" color="text.secondary">
+          No telemetry yet
+        </Typography>
+      );
+    }
+    const loadColor = h.load_1m >= 4 ? 'error.main' : h.load_1m >= 2 ? 'warning.main' : 'text.primary';
+    const cpuColor = h.cpu_pct >= 90 ? 'error.main' : h.cpu_pct >= 75 ? 'warning.main' : 'text.primary';
+    const memColor = h.mem_used_pct >= 90 ? 'error.main' : h.mem_used_pct >= 80 ? 'warning.main' : 'text.primary';
+    return (
+      <Stack
+        spacing={0.25}
+        onClick={() => setMetricsNodeID(nodeID)}
+        sx={{ cursor: 'pointer', '&:hover': { opacity: 0.85 } }}
+      >
+        <Stack direction="row" spacing={1.25} flexWrap="wrap" useFlexGap>
+          <Typography variant="caption" fontFamily="monospace" sx={{ color: loadColor }}>
+            Load {h.load_1m.toFixed(2)}/{h.load_5m.toFixed(2)}/{h.load_15m.toFixed(2)}
+          </Typography>
+          <Typography variant="caption" fontFamily="monospace" sx={{ color: cpuColor }}>
+            CPU {h.cpu_pct.toFixed(0)}%
+          </Typography>
+          <Tooltip
+            title={
+              h.mem_total_bytes > 0
+                ? `${formatBytes(h.mem_used_bytes)} / ${formatBytes(h.mem_total_bytes)}`
+                : ''
+            }
+          >
+            <Typography variant="caption" fontFamily="monospace" sx={{ color: memColor }}>
+              RAM {h.mem_total_bytes > 0 ? `${h.mem_used_pct.toFixed(0)}%` : '—'}
+            </Typography>
+          </Tooltip>
+        </Stack>
+        <Stack direction="row" spacing={1.25} flexWrap="wrap" useFlexGap>
+          {h.temp_c && h.temp_c > 0 ? (
+            <Typography variant="caption" fontFamily="monospace" color="text.secondary">
+              {h.temp_c.toFixed(1)}°C
+            </Typography>
+          ) : null}
+          <Typography variant="caption" color="text.secondary">
+            {h.clients_wifi}W / {h.clients_wired}E clients
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
+            Up {formatUptime(h.uptime_sec)}
+          </Typography>
+        </Stack>
+      </Stack>
+    );
+  };
 
   const handleSave = async (input: NodeInput) => {
     if (editing) {
@@ -326,6 +411,7 @@ export function NodesPage() {
                     {node.last_error}
                   </Alert>
                 )}
+                <Box sx={{ mb: 1 }}>{renderNodeHealth(node.id)}</Box>
                 {renderCapabilities(node)}
                 {canEdit && (
                   <Stack direction="row" spacing={1} justifyContent="flex-end" mt={1.5} flexWrap="wrap" useFlexGap>
@@ -366,6 +452,7 @@ export function NodesPage() {
                 <TableCell>Node &amp; Hardware</TableCell>
                 <TableCell>Host &amp; Transport</TableCell>
                 <TableCell>Role</TableCell>
+                <TableCell>Health</TableCell>
                 <TableCell>Status &amp; Capabilities</TableCell>
                 <TableCell align="right">Actions</TableCell>
               </TableRow>
@@ -407,6 +494,7 @@ export function NodesPage() {
                     </Stack>
                   </TableCell>
                   <TableCell>{node.role_override || node.facts?.inferred_role || 'Auto'}</TableCell>
+                  <TableCell>{renderNodeHealth(node.id)}</TableCell>
                   <TableCell>
                     <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap alignItems="center">
                       <Chip size="small" label={node.status} color={statusColor(node.status)} />

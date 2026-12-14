@@ -849,7 +849,7 @@ export function OverviewPage() {
           );
         };
 
-        const renderTile = (tileID: DashboardTileID): React.ReactNode | null => {
+        const renderTile = (tileID: DashboardTileID, tileSpan: TileSpan): React.ReactNode | null => {
           switch (tileID) {
             case 'inventory':
               return (
@@ -900,8 +900,9 @@ export function OverviewPage() {
                 </Box>
               );
 
-            case 'node_health':
+            case 'node_health': {
               if (!metrics || (metrics.node_health?.length ?? 0) === 0) return null;
+              const isSkinny = tileSpan <= 6;
               return (
                 <Card variant="outlined" sx={{ height: '100%' }}>
                   <CardContent sx={{ py: 1.25, '&:last-child': { pb: 1.25 } }}>
@@ -913,104 +914,193 @@ export function OverviewPage() {
                         Manage Nodes
                       </Button>
                     </Stack>
-                    <TableContainer>
-                      <Table size="small">
-                        <TableHead>
-                          <TableRow>
-                            <TableCell>Node</TableCell>
-                            <TableCell align="right">Load (1/5/15m)</TableCell>
-                            <TableCell align="right">CPU</TableCell>
-                            <TableCell align="right">RAM</TableCell>
-                            <TableCell align="right">Temp</TableCell>
-                            <TableCell align="right">Clients</TableCell>
-                            <TableCell align="right">Uptime</TableCell>
-                          </TableRow>
-                        </TableHead>
-                        <TableBody>
-                          {(metrics.node_health ?? []).map((n) => {
-                            const isOnline = n.status === 'online';
-                            const loadColor = n.load_1m >= 4 ? 'error.main' : n.load_1m >= 2 ? 'warning.main' : 'text.primary';
-                            const cpuColor = n.cpu_pct >= 90 ? 'error.main' : n.cpu_pct >= 75 ? 'warning.main' : 'text.primary';
-                            const memColor = n.mem_used_pct >= 90 ? 'error.main' : n.mem_used_pct >= 80 ? 'warning.main' : 'text.primary';
-                            return (
-                              <TableRow
-                                key={n.node_id}
-                                hover
-                                onClick={() => setSelectedNodeID(n.node_id)}
-                                sx={{ cursor: 'pointer', '& td': { py: 0.65, whiteSpace: 'nowrap' } }}
-                              >
-                                <TableCell>
-                                  <Stack direction="row" spacing={0.75} alignItems="center">
-                                    <Box
-                                      sx={{
-                                        width: 8,
-                                        height: 8,
-                                        borderRadius: '50%',
-                                        bgcolor: isOnline ? 'success.main' : 'error.main',
-                                        flexShrink: 0,
-                                      }}
+                    {isSkinny ? (
+                      <Stack divider={<Divider flexItem />} spacing={0.75}>
+                        {(metrics.node_health ?? []).map((n) => {
+                          const isOnline = n.status === 'online';
+                          const loadColor = n.load_1m >= 4 ? 'error.main' : n.load_1m >= 2 ? 'warning.main' : 'text.primary';
+                          const cpuColor = n.cpu_pct >= 90 ? 'error.main' : n.cpu_pct >= 75 ? 'warning.main' : 'text.primary';
+                          const memColor = n.mem_used_pct >= 90 ? 'error.main' : n.mem_used_pct >= 80 ? 'warning.main' : 'text.primary';
+                          return (
+                            <Box
+                              key={n.node_id}
+                              onClick={() => setSelectedNodeID(n.node_id)}
+                              sx={{
+                                py: 0.5,
+                                px: 0.75,
+                                borderRadius: 1.5,
+                                cursor: 'pointer',
+                                '&:hover': { bgcolor: 'action.hover' },
+                              }}
+                            >
+                              {/* Row 1: Node name, status, role, uptime */}
+                              <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
+                                <Stack direction="row" spacing={0.75} alignItems="center" sx={{ minWidth: 0 }}>
+                                  <Box
+                                    sx={{
+                                      width: 8,
+                                      height: 8,
+                                      borderRadius: '50%',
+                                      bgcolor: isOnline ? 'success.main' : 'error.main',
+                                      flexShrink: 0,
+                                    }}
+                                  />
+                                  <Typography variant="body2" fontWeight={600} noWrap>
+                                    {n.display_name}
+                                  </Typography>
+                                  {n.role && (
+                                    <Chip
+                                      size="small"
+                                      variant="outlined"
+                                      color={n.role === 'gateway' ? 'primary' : 'default'}
+                                      label={n.role}
+                                      sx={{ height: 18, fontSize: 10 }}
                                     />
-                                    <Typography variant="body2" fontWeight={600}>
-                                      {n.display_name}
-                                    </Typography>
-                                    {n.role && (
-                                      <Chip
-                                        size="small"
-                                        variant="outlined"
-                                        color={n.role === 'gateway' ? 'primary' : 'default'}
-                                        label={n.role}
-                                        sx={{ height: 18, fontSize: 10 }}
+                                  )}
+                                </Stack>
+                                <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+                                  {n.has_metrics ? formatUptime(n.uptime_sec) : '—'}
+                                </Typography>
+                              </Stack>
+                              {/* Row 2: Health metrics */}
+                              <Stack
+                                direction="row"
+                                spacing={1.25}
+                                flexWrap="wrap"
+                                useFlexGap
+                                sx={{ mt: 0.4, pl: 2 }}
+                              >
+                                <Typography variant="caption" fontFamily="monospace" sx={{ color: n.has_metrics ? loadColor : 'text.secondary' }}>
+                                  Load {n.has_metrics ? `${n.load_1m.toFixed(2)}/${n.load_5m.toFixed(2)}/${n.load_15m.toFixed(2)}` : '—'}
+                                </Typography>
+                                <Typography variant="caption" fontFamily="monospace" sx={{ color: n.has_metrics ? cpuColor : 'text.secondary' }}>
+                                  CPU {n.has_metrics ? `${n.cpu_pct.toFixed(0)}%` : '—'}
+                                </Typography>
+                                <Tooltip
+                                  title={
+                                    n.has_metrics && n.mem_total_bytes > 0
+                                      ? `${formatBytes(n.mem_used_bytes)} / ${formatBytes(n.mem_total_bytes)}`
+                                      : ''
+                                  }
+                                >
+                                  <Typography variant="caption" fontFamily="monospace" sx={{ color: n.has_metrics ? memColor : 'text.secondary' }}>
+                                    RAM {n.has_metrics && n.mem_total_bytes > 0 ? `${n.mem_used_pct.toFixed(0)}%` : '—'}
+                                  </Typography>
+                                </Tooltip>
+                                {n.has_metrics && n.temp_c && n.temp_c > 0 && (
+                                  <Typography variant="caption" fontFamily="monospace" color="text.secondary">
+                                    {n.temp_c.toFixed(1)}°C
+                                  </Typography>
+                                )}
+                                <Typography variant="caption" color="text.secondary">
+                                  {n.has_metrics ? `${n.clients_wifi}W / ${n.clients_wired}E` : '—'}
+                                </Typography>
+                              </Stack>
+                            </Box>
+                          );
+                        })}
+                      </Stack>
+                    ) : (
+                      <TableContainer>
+                        <Table size="small">
+                          <TableHead>
+                            <TableRow>
+                              <TableCell>Node</TableCell>
+                              <TableCell align="right">Load (1/5/15m)</TableCell>
+                              <TableCell align="right">CPU</TableCell>
+                              <TableCell align="right">RAM</TableCell>
+                              <TableCell align="right">Temp</TableCell>
+                              <TableCell align="right">Clients</TableCell>
+                              <TableCell align="right">Uptime</TableCell>
+                            </TableRow>
+                          </TableHead>
+                          <TableBody>
+                            {(metrics.node_health ?? []).map((n) => {
+                              const isOnline = n.status === 'online';
+                              const loadColor = n.load_1m >= 4 ? 'error.main' : n.load_1m >= 2 ? 'warning.main' : 'text.primary';
+                              const cpuColor = n.cpu_pct >= 90 ? 'error.main' : n.cpu_pct >= 75 ? 'warning.main' : 'text.primary';
+                              const memColor = n.mem_used_pct >= 90 ? 'error.main' : n.mem_used_pct >= 80 ? 'warning.main' : 'text.primary';
+                              return (
+                                <TableRow
+                                  key={n.node_id}
+                                  hover
+                                  onClick={() => setSelectedNodeID(n.node_id)}
+                                  sx={{ cursor: 'pointer', '& td': { py: 0.65, whiteSpace: 'nowrap' } }}
+                                >
+                                  <TableCell>
+                                    <Stack direction="row" spacing={0.75} alignItems="center">
+                                      <Box
+                                        sx={{
+                                          width: 8,
+                                          height: 8,
+                                          borderRadius: '50%',
+                                          bgcolor: isOnline ? 'success.main' : 'error.main',
+                                          flexShrink: 0,
+                                        }}
                                       />
-                                    )}
-                                  </Stack>
-                                </TableCell>
-                                <TableCell align="right">
-                                  <Typography variant="body2" fontFamily="monospace" sx={{ color: n.has_metrics ? loadColor : 'text.secondary' }}>
-                                    {n.has_metrics ? `${n.load_1m.toFixed(2)} / ${n.load_5m.toFixed(2)} / ${n.load_15m.toFixed(2)}` : '—'}
-                                  </Typography>
-                                </TableCell>
-                                <TableCell align="right">
-                                  <Typography variant="body2" fontFamily="monospace" sx={{ color: n.has_metrics ? cpuColor : 'text.secondary' }}>
-                                    {n.has_metrics ? `${n.cpu_pct.toFixed(0)}%` : '—'}
-                                  </Typography>
-                                </TableCell>
-                                <TableCell align="right">
-                                  <Tooltip
-                                    title={
-                                      n.has_metrics && n.mem_total_bytes > 0
-                                        ? `${formatBytes(n.mem_used_bytes)} / ${formatBytes(n.mem_total_bytes)}`
-                                        : ''
-                                    }
-                                  >
-                                    <Typography variant="body2" fontFamily="monospace" sx={{ color: n.has_metrics ? memColor : 'text.secondary' }}>
-                                      {n.has_metrics && n.mem_total_bytes > 0 ? `${n.mem_used_pct.toFixed(0)}%` : '—'}
+                                      <Typography variant="body2" fontWeight={600}>
+                                        {n.display_name}
+                                      </Typography>
+                                      {n.role && (
+                                        <Chip
+                                          size="small"
+                                          variant="outlined"
+                                          color={n.role === 'gateway' ? 'primary' : 'default'}
+                                          label={n.role}
+                                          sx={{ height: 18, fontSize: 10 }}
+                                        />
+                                      )}
+                                    </Stack>
+                                  </TableCell>
+                                  <TableCell align="right">
+                                    <Typography variant="body2" fontFamily="monospace" sx={{ color: n.has_metrics ? loadColor : 'text.secondary' }}>
+                                      {n.has_metrics ? `${n.load_1m.toFixed(2)} / ${n.load_5m.toFixed(2)} / ${n.load_15m.toFixed(2)}` : '—'}
                                     </Typography>
-                                  </Tooltip>
-                                </TableCell>
-                                <TableCell align="right">
-                                  <Typography variant="body2" fontFamily="monospace" color="text.secondary">
-                                    {n.has_metrics && n.temp_c && n.temp_c > 0 ? `${n.temp_c.toFixed(1)}°C` : '—'}
-                                  </Typography>
-                                </TableCell>
-                                <TableCell align="right">
-                                  <Typography variant="body2" color="text.secondary">
-                                    {n.has_metrics ? `${n.clients_wifi}W / ${n.clients_wired}E` : '—'}
-                                  </Typography>
-                                </TableCell>
-                                <TableCell align="right">
-                                  <Typography variant="body2" color="text.secondary">
-                                    {n.has_metrics ? formatUptime(n.uptime_sec) : '—'}
-                                  </Typography>
-                                </TableCell>
-                              </TableRow>
-                            );
-                          })}
-                        </TableBody>
-                      </Table>
-                    </TableContainer>
+                                  </TableCell>
+                                  <TableCell align="right">
+                                    <Typography variant="body2" fontFamily="monospace" sx={{ color: n.has_metrics ? cpuColor : 'text.secondary' }}>
+                                      {n.has_metrics ? `${n.cpu_pct.toFixed(0)}%` : '—'}
+                                    </Typography>
+                                  </TableCell>
+                                  <TableCell align="right">
+                                    <Tooltip
+                                      title={
+                                        n.has_metrics && n.mem_total_bytes > 0
+                                          ? `${formatBytes(n.mem_used_bytes)} / ${formatBytes(n.mem_total_bytes)}`
+                                          : ''
+                                      }
+                                    >
+                                      <Typography variant="body2" fontFamily="monospace" sx={{ color: n.has_metrics ? memColor : 'text.secondary' }}>
+                                        {n.has_metrics && n.mem_total_bytes > 0 ? `${n.mem_used_pct.toFixed(0)}%` : '—'}
+                                      </Typography>
+                                    </Tooltip>
+                                  </TableCell>
+                                  <TableCell align="right">
+                                    <Typography variant="body2" fontFamily="monospace" color="text.secondary">
+                                      {n.has_metrics && n.temp_c && n.temp_c > 0 ? `${n.temp_c.toFixed(1)}°C` : '—'}
+                                    </Typography>
+                                  </TableCell>
+                                  <TableCell align="right">
+                                    <Typography variant="body2" color="text.secondary">
+                                      {n.has_metrics ? `${n.clients_wifi}W / ${n.clients_wired}E` : '—'}
+                                    </Typography>
+                                  </TableCell>
+                                  <TableCell align="right">
+                                    <Typography variant="body2" color="text.secondary">
+                                      {n.has_metrics ? formatUptime(n.uptime_sec) : '—'}
+                                    </Typography>
+                                  </TableCell>
+                                </TableRow>
+                              );
+                            })}
+                          </TableBody>
+                        </Table>
+                      </TableContainer>
+                    )}
                   </CardContent>
                 </Card>
               );
+            }
 
             case 'wan_graphs':
               return renderWanGraphsCard();
@@ -1275,7 +1365,7 @@ export function OverviewPage() {
 
         const activeTiles = layout
           .filter((t) => t.visible)
-          .map((tile) => ({ tile, content: renderTile(tile.id) }))
+          .map((tile) => ({ tile, content: renderTile(tile.id, tile.span) }))
           .filter((entry) => entry.content !== null);
 
         return (
