@@ -14,19 +14,23 @@ import (
 
 func TestProviderPayloadFormatting(t *testing.T) {
 	p := NotificationPayload{
-		RuleName:  "WAN Down",
-		Severity:  "critical",
-		State:     "firing",
-		Title:     "WAN Down (gw-test)",
-		Summary:   "All latency targets unreachable",
-		NodeName:  "gw-test",
-		Timestamp: time.Date(2026, 6, 15, 14, 0, 0, 0, time.UTC),
+		RuleName:   "WAN Down",
+		Severity:   "critical",
+		State:      "firing",
+		Title:      "WAN Down (gw-test)",
+		Summary:    "All latency targets unreachable",
+		NodeName:   "gw-test",
+		SourceHost: "monitor-box",
+		Timestamp:  time.Date(2026, 6, 15, 14, 0, 0, 0, time.UTC),
 	}
 
 	// Discord rich embed
 	raw, err := FormatDiscordBody(store.AlertChannelConfig{Username: "wrtpulse-bot"}, p)
 	if err != nil {
 		t.Fatalf("FormatDiscordBody: %v", err)
+	}
+	if !strings.Contains(string(raw), "monitor-box") {
+		t.Fatalf("expected source host in discord payload: %s", string(raw))
 	}
 	var disc map[string]any
 	if err := json.Unmarshal(raw, &disc); err != nil {
@@ -41,7 +45,7 @@ func TestProviderPayloadFormatting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FormatPushoverForm: %v", err)
 	}
-	if vals.Get("priority") != "1" || !strings.Contains(vals.Get("message"), "[gw-test]") {
+	if vals.Get("priority") != "1" || !strings.Contains(vals.Get("message"), "[gw-test]") || !strings.Contains(vals.Get("message"), "Host: monitor-box") {
 		t.Fatalf("unexpected pushover form: %v", vals)
 	}
 
@@ -53,9 +57,9 @@ func TestProviderPayloadFormatting(t *testing.T) {
 
 	// Generic webhook template
 	wb, err := FormatWebhookBody(store.AlertChannelConfig{
-		BodyTemplate: `{"sev":"{{.Severity}}","msg":"{{.Title}}"}`,
+		BodyTemplate: `{"sev":"{{.Severity}}","msg":"{{.Title}}","host":"{{.SourceHost}}"}`,
 	}, p)
-	if err != nil || string(wb) != `{"sev":"critical","msg":"WAN Down (gw-test)"}` {
+	if err != nil || string(wb) != `{"sev":"critical","msg":"WAN Down (gw-test)","host":"monitor-box"}` {
 		t.Fatalf("unexpected webhook template body: %s err=%v", string(wb), err)
 	}
 }

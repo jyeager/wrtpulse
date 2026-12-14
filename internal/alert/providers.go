@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"text/template"
 	"time"
@@ -22,11 +23,24 @@ type NotificationPayload struct {
 	Category  string         `json:"category,omitempty"`
 	Severity  string         `json:"severity"` // info, warning, critical
 	State     string         `json:"state"`    // firing, resolved, test
-	Title     string         `json:"title"`
-	Summary   string         `json:"summary"`
-	NodeName  string         `json:"node_name,omitempty"`
-	Timestamp time.Time      `json:"timestamp"`
-	Context   map[string]any `json:"context,omitempty"`
+	Title      string         `json:"title"`
+	Summary    string         `json:"summary"`
+	NodeName   string         `json:"node_name,omitempty"`
+	SourceHost string         `json:"source_host,omitempty"`
+	Timestamp  time.Time      `json:"timestamp"`
+	Context    map[string]any `json:"context,omitempty"`
+}
+
+func resolveSourceHost() string {
+	for _, envKey := range []string{"WRTPULSE_HOST_NAME", "WRTPULSE_HOST"} {
+		if v := strings.TrimSpace(os.Getenv(envKey)); v != "" {
+			return v
+		}
+	}
+	if h, err := os.Hostname(); err == nil {
+		return strings.TrimSpace(h)
+	}
+	return ""
 }
 
 var httpClient = &http.Client{Timeout: 10 * time.Second}
@@ -35,6 +49,9 @@ var httpClient = &http.Client{Timeout: 10 * time.Second}
 func SendToChannel(ctx context.Context, ch store.AlertChannel, payload NotificationPayload) (int, error) {
 	if payload.Timestamp.IsZero() {
 		payload.Timestamp = time.Now().UTC()
+	}
+	if strings.TrimSpace(payload.SourceHost) == "" {
+		payload.SourceHost = resolveSourceHost()
 	}
 	var (
 		req *http.Request
@@ -90,10 +107,18 @@ func FormatDiscordBody(cfg store.AlertChannelConfig, p NotificationPayload) ([]b
 	if p.RuleName != "" {
 		fields = append(fields, map[string]any{"name": "Rule", "value": p.RuleName, "inline": true})
 	}
+	if p.SourceHost != "" {
+		fields = append(fields, map[string]any{"name": "wrtpulse Host", "value": p.SourceHost, "inline": true})
+	}
 
 	username := strings.TrimSpace(cfg.Username)
 	if username == "" {
 		username = "wrtpulse"
+	}
+
+	footerText := "wrtpulse OpenWRT Monitor"
+	if p.SourceHost != "" {
+		footerText = fmt.Sprintf("wrtpulse OpenWRT Monitor · %s", p.SourceHost)
 	}
 
 	body := map[string]any{
@@ -105,7 +130,7 @@ func FormatDiscordBody(cfg store.AlertChannelConfig, p NotificationPayload) ([]b
 				"color":       color,
 				"fields":      fields,
 				"timestamp":   p.Timestamp.UTC().Format(time.RFC3339),
-				"footer":      map[string]any{"text": "wrtpulse OpenWRT Monitor"},
+				"footer":      map[string]any{"text": footerText},
 			},
 		},
 	}
@@ -146,6 +171,9 @@ func FormatPushoverForm(cfg store.AlertChannelConfig, p NotificationPayload) (ur
 	msg := p.Summary
 	if p.NodeName != "" {
 		msg = fmt.Sprintf("[%s] %s", p.NodeName, msg)
+	}
+	if p.SourceHost != "" {
+		msg = fmt.Sprintf("%s\nHost: %s", msg, p.SourceHost)
 	}
 	vals := url.Values{}
 	vals.Set("token", strings.TrimSpace(cfg.AppToken))
@@ -220,6 +248,9 @@ func buildNtfyRequest(ctx context.Context, cfg store.AlertChannelConfig, p Notif
 	body := p.Summary
 	if p.NodeName != "" {
 		body = fmt.Sprintf("Node: %s\n%s", p.NodeName, body)
+	}
+	if p.SourceHost != "" {
+		body = fmt.Sprintf("%s\nHost: %s", body, p.SourceHost)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/"+topic, strings.NewReader(body))
 	if err != nil {
