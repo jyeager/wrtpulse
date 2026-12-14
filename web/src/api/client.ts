@@ -441,13 +441,18 @@ export interface GitHubUpdateCheck {
 }
 
 export interface SystemUpdateStatus {
-  state: 'idle' | 'queued' | 'fetching' | 'snapshotting' | 'rebuilding' | 'verifying' | 'completed' | 'rolled_back' | 'error' | string;
+  state: 'idle' | 'queued' | 'fetching' | 'snapshotting' | 'pulling' | 'rebuilding' | 'verifying' | 'completed' | 'rolled_back' | 'error' | string;
   message?: string;
   target_ref?: string;
   requested_by?: string;
+  started_at?: string;
   updated_at?: string;
   from_commit?: string;
   to_commit?: string;
+  step_index?: number;
+  total_steps?: number;
+  progress_pct?: number;
+  log_tail?: string[];
   watcher_active: boolean;
   pending_request: boolean;
 }

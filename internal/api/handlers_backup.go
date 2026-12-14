@@ -261,19 +261,40 @@ func (s *Server) handleCheckGitHubUpdate(w http.ResponseWriter, r *http.Request)
 }
 
 type updateStatusPayload struct {
-	State          string `json:"state"` // idle | queued | fetching | snapshotting | rebuilding | verifying | completed | rolled_back | error
-	Message        string `json:"message,omitempty"`
-	TargetRef      string `json:"target_ref,omitempty"`
-	RequestedBy    string `json:"requested_by,omitempty"`
-	UpdatedAt      string `json:"updated_at,omitempty"`
-	FromCommit     string `json:"from_commit,omitempty"`
-	ToCommit       string `json:"to_commit,omitempty"`
-	WatcherActive  bool   `json:"watcher_active"`
-	PendingRequest bool   `json:"pending_request"`
+	State          string   `json:"state"` // idle | queued | fetching | snapshotting | pulling | rebuilding | verifying | completed | rolled_back | error
+	Message        string   `json:"message,omitempty"`
+	TargetRef      string   `json:"target_ref,omitempty"`
+	RequestedBy    string   `json:"requested_by,omitempty"`
+	StartedAt      string   `json:"started_at,omitempty"`
+	UpdatedAt      string   `json:"updated_at,omitempty"`
+	FromCommit     string   `json:"from_commit,omitempty"`
+	ToCommit       string   `json:"to_commit,omitempty"`
+	StepIndex      int      `json:"step_index,omitempty"`
+	TotalSteps     int      `json:"total_steps,omitempty"`
+	ProgressPct    int      `json:"progress_pct,omitempty"`
+	LogTail        []string `json:"log_tail,omitempty"`
+	WatcherActive  bool     `json:"watcher_active"`
+	PendingRequest bool     `json:"pending_request"`
+}
+
+func readLogTailLines(path string, maxLines int) []string {
+	raw, err := os.ReadFile(path)
+	if err != nil || len(raw) == 0 {
+		return nil
+	}
+	lines := strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n")
+	// Trim trailing empty lines.
+	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+		lines = lines[:len(lines)-1]
+	}
+	if len(lines) > maxLines {
+		lines = lines[len(lines)-maxLines:]
+	}
+	return lines
 }
 
 func (s *Server) readUpdateStatus() updateStatusPayload {
-	out := updateStatusPayload{State: "idle"}
+	out := updateStatusPayload{State: "idle", TotalSteps: 6}
 	if s.dataDir == "" {
 		return out
 	}
@@ -286,7 +307,6 @@ func (s *Server) readUpdateStatus() updateStatusPayload {
 	raw, err := os.ReadFile(filepath.Join(s.dataDir, ".update-status.json"))
 	if err == nil && len(raw) > 0 {
 		_ = json.Unmarshal(raw, &out)
-		// Re-apply live filesystem checks after unmarshal.
 		if _, err := os.Stat(filepath.Join(s.dataDir, ".updater-watcher-active")); err == nil {
 			out.WatcherActive = true
 		}
@@ -294,6 +314,10 @@ func (s *Server) readUpdateStatus() updateStatusPayload {
 			out.PendingRequest = true
 		}
 	}
+	if out.TotalSteps == 0 {
+		out.TotalSteps = 6
+	}
+	out.LogTail = readLogTailLines(filepath.Join(s.dataDir, ".update.log"), 30)
 	return out
 }
 
@@ -340,11 +364,16 @@ func (s *Server) handleTriggerUpdate(w http.ResponseWriter, r *http.Request) {
 		Message:        "Update queued — waiting for host wrtpulse-updater service to begin…",
 		TargetRef:      targetRef,
 		RequestedBy:    rc.UserEmail,
+		StartedAt:      now,
 		UpdatedAt:      now,
 		FromCommit:     info.Commit,
+		StepIndex:      1,
+		TotalSteps:     6,
+		ProgressPct:    10,
 		WatcherActive:  s.readUpdateStatus().WatcherActive,
 		PendingRequest: true,
 	}
+	_ = os.WriteFile(filepath.Join(s.dataDir, ".update.log"), []byte(fmt.Sprintf("[%s] Update requested by %s (ref=%s, current=%s)\n", now, rc.UserEmail, targetRef, info.Commit)), 0o644)
 	statusBytes, _ := json.MarshalIndent(status, "", "  ")
 	if err := os.WriteFile(filepath.Join(s.dataDir, ".update-status.json"), statusBytes, 0o600); err != nil {
 		writeError(w, http.StatusInternalServerError, "write update status: "+err.Error())

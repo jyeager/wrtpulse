@@ -7,6 +7,7 @@ import {
   CardContent,
   Checkbox,
   Chip,
+  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
@@ -100,11 +101,20 @@ export function BackupRestoreTab({ onToast, onRestored }: BackupRestoreTabProps)
   const [updateStatus, setUpdateStatus] = useState<SystemUpdateStatus | null>(null);
   const [updateConfirmOpen, setUpdateConfirmOpen] = useState(false);
   const [triggeringUpdate, setTriggeringUpdate] = useState(false);
+  const [showUpdateLogs, setShowUpdateLogs] = useState(true);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
 
   const isUpdateInProgress = Boolean(
     updateStatus &&
-      ['queued', 'fetching', 'snapshotting', 'rebuilding', 'verifying'].includes(updateStatus.state),
+      ['queued', 'fetching', 'snapshotting', 'pulling', 'rebuilding', 'verifying'].includes(updateStatus.state),
   );
+
+  useEffect(() => {
+    if (!isUpdateInProgress) return;
+    const t = window.setInterval(() => setNowTick(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [isUpdateInProgress]);
 
   useEffect(() => {
     void api
@@ -118,29 +128,37 @@ export function BackupRestoreTab({ onToast, onRestored }: BackupRestoreTabProps)
     void api.getUpdateStatus().then(setUpdateStatus).catch(() => {});
   }, []);
 
-  // Poll update status every 2s while an update is queued or running; refresh once completed.
+  // Poll update status every 1.5s while an update is queued or running; refresh once completed.
   useEffect(() => {
     if (!isUpdateInProgress) return;
     const timer = window.setInterval(() => {
       void api
         .getUpdateStatus()
         .then((st) => {
+          setReconnecting(false);
           setUpdateStatus(st);
           if (st.state === 'completed') {
             void api.getSystemVersion().then(setVersionInfo).catch(() => {});
             onToast?.(st.message || 'wrtpulse updated successfully — refreshing…');
-            window.setTimeout(() => window.location.reload(), 1500);
+            window.setTimeout(() => window.location.reload(), 1800);
           }
         })
         .catch(() => {
-          // Container is likely restarting during rebuild; keep polling until it comes back.
+          // Container is likely restarting during rebuild; keep last logs visible while reconnecting.
+          setReconnecting(true);
           setUpdateStatus((prev) =>
             prev
-              ? { ...prev, state: 'rebuilding', message: 'Restarting wrtpulse container — waiting for health check…' }
+              ? {
+                  ...prev,
+                  state: 'rebuilding',
+                  step_index: Math.max(prev.step_index ?? 5, 5),
+                  progress_pct: Math.max(prev.progress_pct ?? 80, 80),
+                  message: 'Container is restarting — waiting for updated wrtpulse to come back online…',
+                }
               : prev,
           );
         });
-    }, 2000);
+    }, 1500);
     return () => window.clearInterval(timer);
   }, [isUpdateInProgress, onToast]);
 
@@ -624,30 +642,170 @@ export function BackupRestoreTab({ onToast, onRestored }: BackupRestoreTabProps)
 
             {updateError && <Alert severity="error">{updateError}</Alert>}
 
-            {isUpdateInProgress && updateStatus && (
-              <Stack spacing={1}>
-                <LinearProgress />
-                <Alert severity="info">
-                  <strong>Update in progress ({updateStatus.state}):</strong>{' '}
-                  {updateStatus.message || 'Running host update workflow…'}
-                  {!updateStatus.watcher_active && (
-                    <>
-                      {' '}
-                      <em>
-                        (Host systemd watcher not detected — run <code>wrtpulse-update</code> on the host, or enable
-                        start-on-boot via <code>./deploy/install.sh</code> to activate one-click UI updates.)
-                      </em>
-                    </>
-                  )}
-                </Alert>
-              </Stack>
-            )}
+            {isUpdateInProgress && updateStatus && (() => {
+              const steps = [
+                { idx: 1, label: 'Queued on host' },
+                { idx: 2, label: 'Fetch from GitHub' },
+                { idx: 3, label: 'Pre-update SQLite snapshot' },
+                { idx: 4, label: 'Pull latest code' },
+                { idx: 5, label: 'Rebuild & restart Docker container' },
+                { idx: 6, label: 'Verify health & reload' },
+              ];
+              const activeStep = updateStatus.step_index || 1;
+              const pct = Math.min(100, Math.max(5, updateStatus.progress_pct || Math.round((activeStep / 6) * 100)));
+              const startedMs = updateStatus.started_at ? Date.parse(updateStatus.started_at) : NaN;
+              const elapsedSec = Number.isFinite(startedMs) ? Math.max(0, Math.floor((nowTick - startedMs) / 1000)) : null;
+              const elapsedLabel =
+                elapsedSec !== null
+                  ? elapsedSec >= 60
+                    ? `${Math.floor(elapsedSec / 60)}m ${elapsedSec % 60}s`
+                    : `${elapsedSec}s`
+                  : null;
+
+              return (
+                <Card variant="outlined" sx={{ bgcolor: 'action.hover' }}>
+                  <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
+                    <Stack spacing={1.25}>
+                      <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
+                        <Stack direction="row" spacing={1} alignItems="center">
+                          <CircularProgress size={16} />
+                          <Typography variant="subtitle2" fontWeight={700}>
+                            Step {activeStep} of 6 · {pct}%
+                          </Typography>
+                          {updateStatus.from_commit && updateStatus.to_commit && (
+                            <Chip
+                              size="small"
+                              variant="outlined"
+                              label={`${updateStatus.from_commit} → ${updateStatus.to_commit}`}
+                            />
+                          )}
+                          {reconnecting && <Chip size="small" color="warning" label="Reconnecting to container…" />}
+                        </Stack>
+                        <Stack direction="row" spacing={1} alignItems="center">
+                          {elapsedLabel && (
+                            <Typography variant="caption" color="text.secondary" fontFamily="monospace">
+                              Elapsed {elapsedLabel}
+                            </Typography>
+                          )}
+                          <Button size="small" onClick={() => setShowUpdateLogs((v) => !v)}>
+                            {showUpdateLogs ? 'Hide Log' : 'Show Log'}
+                          </Button>
+                        </Stack>
+                      </Stack>
+
+                      <LinearProgress variant="determinate" value={pct} sx={{ height: 6, borderRadius: 3 }} />
+
+                      <Typography variant="body2">
+                        {updateStatus.message || 'Running host update workflow…'}
+                      </Typography>
+
+                      <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                        {steps.map((st) => {
+                          const done = st.idx < activeStep;
+                          const current = st.idx === activeStep;
+                          return (
+                            <Chip
+                              key={st.idx}
+                              size="small"
+                              icon={done ? <CheckCircleOutlineIcon /> : undefined}
+                              color={done ? 'success' : current ? 'primary' : 'default'}
+                              variant={done || current ? 'filled' : 'outlined'}
+                              label={`${st.idx}. ${st.label}`}
+                              sx={{ fontSize: 11 }}
+                            />
+                          );
+                        })}
+                      </Stack>
+
+                      {!updateStatus.watcher_active && (
+                        <Alert severity="warning">
+                          Host <code>wrtpulse-updater.path</code> watcher was not detected — run{' '}
+                          <code>wrtpulse-update</code> on the host, or enable start-on-boot via{' '}
+                          <code>./deploy/install.sh</code> to activate one-click UI updates.
+                        </Alert>
+                      )}
+
+                      {showUpdateLogs && updateStatus.log_tail && updateStatus.log_tail.length > 0 && (
+                        <Box
+                          component="pre"
+                          sx={{
+                            m: 0,
+                            p: 1.25,
+                            borderRadius: 1.5,
+                            bgcolor: 'background.paper',
+                            border: 1,
+                            borderColor: 'divider',
+                            fontFamily: 'monospace',
+                            fontSize: 11.5,
+                            lineHeight: 1.45,
+                            maxHeight: 200,
+                            overflow: 'auto',
+                            whiteSpace: 'pre-wrap',
+                            wordBreak: 'break-word',
+                          }}
+                        >
+                          {updateStatus.log_tail.join('\n')}
+                        </Box>
+                      )}
+                    </Stack>
+                  </CardContent>
+                </Card>
+              );
+            })()}
 
             {updateStatus && !isUpdateInProgress && updateStatus.state === 'completed' && updateStatus.message && (
-              <Alert severity="success">{updateStatus.message}</Alert>
+              <Stack spacing={1}>
+                <Alert severity="success">{updateStatus.message}</Alert>
+                {updateStatus.log_tail && updateStatus.log_tail.length > 0 && (
+                  <Box>
+                    <Button size="small" onClick={() => setShowUpdateLogs((v) => !v)}>
+                      {showUpdateLogs ? 'Hide Last Update Log' : 'View Last Update Log'}
+                    </Button>
+                    {showUpdateLogs && (
+                      <Box
+                        component="pre"
+                        sx={{
+                          mt: 0.5,
+                          mb: 0,
+                          p: 1.25,
+                          borderRadius: 1.5,
+                          bgcolor: 'action.hover',
+                          fontFamily: 'monospace',
+                          fontSize: 11.5,
+                          maxHeight: 180,
+                          overflow: 'auto',
+                          whiteSpace: 'pre-wrap',
+                        }}
+                      >
+                        {updateStatus.log_tail.join('\n')}
+                      </Box>
+                    )}
+                  </Box>
+                )}
+              </Stack>
             )}
             {updateStatus && !isUpdateInProgress && (updateStatus.state === 'rolled_back' || updateStatus.state === 'error') && (
-              <Alert severity="warning">{updateStatus.message || 'Last update did not complete.'}</Alert>
+              <Stack spacing={1}>
+                <Alert severity="warning">{updateStatus.message || 'Last update did not complete.'}</Alert>
+                {updateStatus.log_tail && updateStatus.log_tail.length > 0 && (
+                  <Box
+                    component="pre"
+                    sx={{
+                      m: 0,
+                      p: 1.25,
+                      borderRadius: 1.5,
+                      bgcolor: 'action.hover',
+                      fontFamily: 'monospace',
+                      fontSize: 11.5,
+                      maxHeight: 200,
+                      overflow: 'auto',
+                      whiteSpace: 'pre-wrap',
+                    }}
+                  >
+                    {updateStatus.log_tail.join('\n')}
+                  </Box>
+                )}
+              </Stack>
             )}
 
             {updateResult && (
