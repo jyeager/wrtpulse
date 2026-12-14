@@ -130,6 +130,7 @@ var AllCategories = []Category{
 			"wan_status_snapshots",
 			"wan_latency_metrics",
 			"device_traffic_metrics",
+			"traffic_flow_metrics",
 		},
 	},
 	{

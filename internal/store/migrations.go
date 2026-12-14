@@ -712,4 +712,34 @@ CREATE TABLE IF NOT EXISTS device_counter_state (
 );
 `,
 	},
+	{
+		version: 9,
+		sql: `
+-- Phase 10 (PRD 0009): Tiered historical flow metrics for interactive Traffic Analysis Explorer.
+CREATE TABLE IF NOT EXISTS traffic_flow_metrics (
+	tier TEXT NOT NULL CHECK (tier IN ('5m', '1h')),
+	bucket_ts TEXT NOT NULL,
+	device_id TEXT NOT NULL DEFAULT '',
+	vlan_id INTEGER NOT NULL DEFAULT 0,
+	ssid TEXT NOT NULL DEFAULT '',
+	connection_type TEXT NOT NULL DEFAULT '',
+	node_id TEXT NOT NULL DEFAULT '',
+	dst_ip TEXT NOT NULL DEFAULT '',
+	dst_host TEXT NOT NULL DEFAULT '',
+	asn_org TEXT NOT NULL DEFAULT '',
+	country_code TEXT NOT NULL DEFAULT '',
+	country_name TEXT NOT NULL DEFAULT '',
+	proto TEXT NOT NULL DEFAULT '',
+	dst_port INTEGER NOT NULL DEFAULT 0,
+	app_label TEXT NOT NULL DEFAULT '',
+	rx_bytes INTEGER NOT NULL DEFAULT 0,
+	tx_bytes INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (tier, bucket_ts, device_id, dst_ip, proto, dst_port)
+);
+CREATE INDEX IF NOT EXISTS idx_traffic_flows_time ON traffic_flow_metrics(tier, bucket_ts);
+CREATE INDEX IF NOT EXISTS idx_traffic_flows_device ON traffic_flow_metrics(tier, device_id, bucket_ts);
+CREATE INDEX IF NOT EXISTS idx_traffic_flows_dst ON traffic_flow_metrics(tier, dst_ip, bucket_ts);
+CREATE INDEX IF NOT EXISTS idx_traffic_flows_vlan ON traffic_flow_metrics(tier, vlan_id, bucket_ts);
+`,
+	},
 }

@@ -174,6 +174,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/v1/connections/external/stream", s.policy.RequireRead(http.HandlerFunc(s.handleExternalConnectionsStream)))
 	s.mux.Handle("GET /api/v1/geoip/status", s.policy.RequireRead(http.HandlerFunc(s.handleGeoIPStatus)))
 	s.mux.Handle("GET /api/v1/settings/metrics", s.policy.RequireRead(http.HandlerFunc(s.handleGetMetricsSettings)))
+	s.mux.Handle("GET /api/v1/traffic/analysis", s.policy.RequireRead(http.HandlerFunc(s.handleTrafficAnalysis)))
 
 	s.mux.Handle("POST /api/v1/geoip/download-free", s.policy.RequireAdmin(http.HandlerFunc(s.handleGeoIPDownloadFree)))
 	s.mux.Handle("POST /api/v1/geoip/upload", s.policy.RequireAdmin(http.HandlerFunc(s.handleGeoIPUpload)))

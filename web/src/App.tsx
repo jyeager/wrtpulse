@@ -12,6 +12,7 @@ import { NodesPage } from './pages/NodesPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TopologyPage } from './pages/TopologyPage';
+import { TrafficAnalysisPage } from './pages/TrafficAnalysisPage';
 import { VLANsPage } from './pages/VLANsPage';
 import { WirelessPage } from './pages/WirelessPage';
 import { AppThemeProvider } from './theme/theme';
@@ -33,6 +34,7 @@ export function AppRoutes() {
               <Route path="/topology" element={<TopologyPage />} />
               <Route path="/devices" element={<DevicesPage />} />
               <Route path="/connections" element={<ExternalConnectionsPage />} />
+              <Route path="/traffic" element={<TrafficAnalysisPage />} />
               <Route path="/logs" element={<LogsPage />} />
               <Route path="/alerts" element={<AlertsPage />} />
               <Route path="/settings" element={<SettingsPage />} />

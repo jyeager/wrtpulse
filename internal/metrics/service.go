@@ -146,6 +146,11 @@ type Service struct {
 	// Bounded async reverse DNS cache
 	ptrMu    sync.RWMutex
 	ptrCache map[string]ptrEntry
+
+	// Background gateway flow delta state (PRD 0009)
+	flowMu     sync.Mutex
+	flowPrev   map[flowCounterKey]flowCounterState
+	flowPrimed bool
 }
 
 type ptrEntry struct {
@@ -210,8 +215,10 @@ func (svc *Service) notifyTick(ts time.Time) {
 	svc.tickMu.Unlock()
 }
 
-// StartBackgroundPolling runs the 30s node + WAN latency collector and 5m tiered compactor.
+// StartBackgroundPolling runs the 30s node + WAN latency collector, 5m tiered compactor,
+// and 60s gateway flow rollup collector (PRD 0009).
 func (svc *Service) StartBackgroundPolling(ctx context.Context) {
+	svc.StartFlowCollector(ctx)
 	go func() {
 		select {
 		case <-ctx.Done():

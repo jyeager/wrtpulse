@@ -845,6 +845,43 @@ export interface NodeHealthSummary {
   updated_at?: string;
 }
 
+export interface TrafficTimelinePoint {
+  ts: string;
+  rx_bytes: number;
+  tx_bytes: number;
+  rx_bps: number;
+  tx_bps: number;
+}
+
+export interface TrafficBreakdownItem {
+  key: string;
+  label: string;
+  sublabel?: string;
+  device_id?: string;
+  vlan_id?: number;
+  country_code?: string;
+  connection_type?: string;
+  rx_bytes: number;
+  tx_bytes: number;
+  total_bytes: number;
+  share_pct: number;
+  flow_count: number;
+}
+
+export interface TrafficAnalysisResult {
+  start: string;
+  end: string;
+  tier: string;
+  group_by: string;
+  direction: string;
+  total_rx_bytes: number;
+  total_tx_bytes: number;
+  total_bytes: number;
+  flow_count: number;
+  timeline: TrafficTimelinePoint[];
+  breakdown: TrafficBreakdownItem[];
+}
+
 export interface TopDeviceUsage {
   device_id: string;
   display_name: string;
@@ -1408,6 +1445,8 @@ export const api = {
   // Phase 5: System & Node Metrics, Offline GeoIP & External Connections (PRD 0003)
   getMetricsOverview: (range = '24h') =>
     request<OverviewMetrics>(`/api/v1/metrics/overview?range=${encodeURIComponent(range)}`),
+  getTrafficAnalysis: (params: URLSearchParams) =>
+    request<TrafficAnalysisResult>(`/api/v1/traffic/analysis?${params.toString()}`),
   getNodeMetrics: (id: string, range = '24h') =>
     request<NodeMetricsDetail>(`/api/v1/metrics/nodes/${encodeURIComponent(id)}?range=${encodeURIComponent(range)}`),
   getGeoIPStatus: () => request<GeoIPStatus>('/api/v1/geoip/status'),
