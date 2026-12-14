@@ -43,6 +43,8 @@ import CloseIcon from '@mui/icons-material/Close';
 import OpenWithIcon from '@mui/icons-material/OpenWith';
 import DoneIcon from '@mui/icons-material/Done';
 import RestartAltIcon from '@mui/icons-material/RestartAlt';
+import WifiOutlinedIcon from '@mui/icons-material/WifiOutlined';
+import SettingsEthernetOutlinedIcon from '@mui/icons-material/SettingsEthernetOutlined';
 
 import {
   api,
@@ -2226,41 +2228,97 @@ export function TopologyPage() {
             onPointerDown={(e) => e.stopPropagation()}
             sx={{ position: 'absolute', bottom: 12, left: 12, zIndex: 2 }}
           >
-            {wanPathResult && activeWANPath && (
-              <Paper
-                elevation={3}
-                sx={{
-                  px: 1.5,
-                  py: 0.75,
-                  borderRadius: 999,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 1,
-                  border: 1.5,
-                  borderColor: 'success.main',
-                }}
-              >
-                <Typography variant="caption" fontWeight={700} color="success.main">
-                  WAN Path: {wanPathResult.display_name}
-                </Typography>
-                <Typography variant="caption" color="text.secondary">
-                  ({activeWANPath.hops.map((h) => h.label).join(' → ')})
-                </Typography>
-                {wanPathResult.paths.length > 1 && (
-                  <Button
-                    size="small"
-                    variant="text"
-                    sx={{ minWidth: 0, px: 0.75, py: 0, fontSize: 11 }}
-                    onClick={() => setWanPathIdx((i) => (i + 1) % wanPathResult.paths.length)}
-                  >
-                    Switch Iface ({wanPathIdx + 1}/{wanPathResult.paths.length})
-                  </Button>
-                )}
-                <IconButton size="small" sx={{ minWidth: 24, minHeight: 24, p: 0.25 }} onClick={clearWANPath}>
-                  <CloseIcon fontSize="small" />
-                </IconButton>
-              </Paper>
-            )}
+            {wanPathResult && activeWANPath && (() => {
+              const formatMedium = (m?: string): { label: string; isWifi: boolean } | null => {
+                switch (m) {
+                  case 'wireless':
+                    return { label: 'Wi-Fi', isWifi: true };
+                  case 'wireless_mesh':
+                    return { label: 'Wi-Fi Mesh', isWifi: true };
+                  case 'wireless_backhaul':
+                    return { label: 'Wi-Fi Backhaul', isWifi: true };
+                  case 'wired':
+                    return { label: 'Wired', isWifi: false };
+                  case 'moca':
+                    return { label: 'MoCA (Wired)', isWifi: false };
+                  case 'fiber':
+                    return { label: 'Fiber (Wired)', isWifi: false };
+                  case 'wan':
+                    return { label: 'WAN', isWifi: false };
+                  default:
+                    return null;
+                }
+              };
+              const devConn = formatMedium(activeWANPath.connection_type || activeWANPath.hops[0]?.medium);
+              const devDetail = activeWANPath.hops[0]?.detail;
+              return (
+                <Paper
+                  elevation={3}
+                  sx={{
+                    px: 1.5,
+                    py: 0.75,
+                    borderRadius: 3,
+                    display: 'flex',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 0.75,
+                    maxWidth: 'calc(100vw - 48px)',
+                    border: 1.5,
+                    borderColor: 'success.main',
+                  }}
+                >
+                  <Typography variant="caption" fontWeight={700} color="success.main">
+                    WAN Path: {wanPathResult.display_name}
+                  </Typography>
+                  {devConn && (
+                    <Tooltip title={devDetail || devConn.label}>
+                      <Chip
+                        size="small"
+                        icon={devConn.isWifi ? <WifiOutlinedIcon sx={{ fontSize: 13 }} /> : <SettingsEthernetOutlinedIcon sx={{ fontSize: 13 }} />}
+                        label={devConn.label}
+                        color={devConn.isWifi ? 'primary' : 'default'}
+                        variant="outlined"
+                        sx={{ height: 20, fontSize: 11, '& .MuiChip-label': { px: 0.75 } }}
+                      />
+                    </Tooltip>
+                  )}
+                  <Stack direction="row" alignItems="center" spacing={0.5} flexWrap="wrap" useFlexGap>
+                    {activeWANPath.hops.map((h, idx) => {
+                      const edgeMedium = idx === 1
+                        ? formatMedium(activeWANPath.hops[0]?.medium || activeWANPath.connection_type)
+                        : idx > 1
+                          ? formatMedium(h.medium)
+                          : null;
+                      return (
+                        <React.Fragment key={`${h.kind}-${h.id}-${idx}`}>
+                          {idx > 0 && (
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25 }}>
+                              {edgeMedium ? `—${edgeMedium.label}→` : '→'}
+                            </Typography>
+                          )}
+                          <Typography variant="caption" fontWeight={idx === 0 ? 600 : 500} color="text.primary">
+                            {h.label}
+                          </Typography>
+                        </React.Fragment>
+                      );
+                    })}
+                  </Stack>
+                  {wanPathResult.paths.length > 1 && (
+                    <Button
+                      size="small"
+                      variant="text"
+                      sx={{ minWidth: 0, px: 0.75, py: 0, fontSize: 11 }}
+                      onClick={() => setWanPathIdx((i) => (i + 1) % wanPathResult.paths.length)}
+                    >
+                      Switch Iface ({wanPathIdx + 1}/{wanPathResult.paths.length})
+                    </Button>
+                  )}
+                  <IconButton size="small" sx={{ minWidth: 24, minHeight: 24, p: 0.25 }} onClick={clearWANPath}>
+                    <CloseIcon fontSize="small" />
+                  </IconButton>
+                </Paper>
+              );
+            })()}
             {hlVLANNum !== null && (
               <Paper
                 elevation={2}

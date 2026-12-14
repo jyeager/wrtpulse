@@ -713,28 +713,83 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
                   Network Path to WAN
                 </Typography>
                 <Stack spacing={1.25}>
-                  {wanPath.paths.map((p) => (
-                    <Box key={p.interface_id}>
-                      <Stack direction="row" alignItems="center" spacing={0.75} flexWrap="wrap" useFlexGap>
-                        {p.hops.map((h, idx) => (
-                          <Stack key={`${h.kind}-${h.id}-${idx}`} direction="row" alignItems="center" spacing={0.75}>
-                            {idx > 0 && <ArrowForwardIcon sx={{ fontSize: 14, color: 'text.secondary' }} />}
-                            <Chip
-                              size="small"
-                              label={h.label}
-                              color={h.kind === 'wan' ? 'success' : h.kind === 'device' ? 'primary' : 'default'}
-                              variant={h.kind === 'node' ? 'filled' : 'outlined'}
-                            />
-                          </Stack>
-                        ))}
-                      </Stack>
-                      {p.note && (
-                        <Typography variant="caption" color="warning.main" display="block" sx={{ mt: 0.5 }}>
-                          {p.note}
-                        </Typography>
-                      )}
-                    </Box>
-                  ))}
+                  {wanPath.paths.map((p) => {
+                    const formatMedium = (m?: string): { label: string; isWifi: boolean } | null => {
+                      switch (m) {
+                        case 'wireless':
+                          return { label: 'Wi-Fi', isWifi: true };
+                        case 'wireless_mesh':
+                          return { label: 'Wi-Fi Mesh', isWifi: true };
+                        case 'wireless_backhaul':
+                          return { label: 'Wi-Fi Backhaul', isWifi: true };
+                        case 'wired':
+                          return { label: 'Wired', isWifi: false };
+                        case 'moca':
+                          return { label: 'MoCA', isWifi: false };
+                        case 'fiber':
+                          return { label: 'Fiber', isWifi: false };
+                        case 'wan':
+                          return { label: 'WAN', isWifi: false };
+                        default:
+                          return null;
+                      }
+                    };
+                    return (
+                      <Box key={p.interface_id}>
+                        <Stack direction="row" alignItems="center" spacing={0.75} flexWrap="wrap" useFlexGap>
+                          {p.hops.map((h, idx) => {
+                            const edgeMedium = idx === 1
+                              ? formatMedium(p.hops[0]?.medium || p.connection_type)
+                              : idx > 1
+                                ? formatMedium(h.medium)
+                                : null;
+                            return (
+                              <Stack key={`${h.kind}-${h.id}-${idx}`} direction="row" alignItems="center" spacing={0.5}>
+                                {idx > 0 && (
+                                  <Stack direction="row" alignItems="center" spacing={0.25} sx={{ color: 'text.secondary' }}>
+                                    {edgeMedium && (
+                                      <Typography
+                                        variant="caption"
+                                        sx={{
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: 0.25,
+                                          fontSize: 10.5,
+                                          fontWeight: 600,
+                                          color: edgeMedium.isWifi ? 'primary.main' : 'text.secondary',
+                                        }}
+                                      >
+                                        {edgeMedium.isWifi ? (
+                                          <WifiOutlinedIcon sx={{ fontSize: 12 }} />
+                                        ) : edgeMedium.label !== 'WAN' ? (
+                                          <SettingsEthernetOutlinedIcon sx={{ fontSize: 12 }} />
+                                        ) : null}
+                                        {edgeMedium.label}
+                                      </Typography>
+                                    )}
+                                    <ArrowForwardIcon sx={{ fontSize: 14, color: 'text.secondary' }} />
+                                  </Stack>
+                                )}
+                                <Tooltip title={h.detail || ''}>
+                                  <Chip
+                                    size="small"
+                                    label={h.label}
+                                    color={h.kind === 'wan' ? 'success' : h.kind === 'device' ? 'primary' : 'default'}
+                                    variant={h.kind === 'node' ? 'filled' : 'outlined'}
+                                  />
+                                </Tooltip>
+                              </Stack>
+                            );
+                          })}
+                        </Stack>
+                        {p.note && (
+                          <Typography variant="caption" color="warning.main" display="block" sx={{ mt: 0.5 }}>
+                            {p.note}
+                          </Typography>
+                        )}
+                      </Box>
+                    );
+                  })}
                 </Stack>
               </CardContent>
             </Card>
