@@ -24,6 +24,7 @@ export type DashboardTileID =
   | 'wifi_traffic'
   | 'top_inbound'
   | 'top_outbound'
+  | 'connection_map'
   | 'syslog_issues'
   | 'drift_changes';
 
@@ -43,6 +44,7 @@ export const TILE_LABELS: Record<DashboardTileID, string> = {
   wifi_traffic: 'Traffic by Wi-Fi & Wired',
   top_inbound: 'Top Devices · Inbound',
   top_outbound: 'Top Devices · Outbound',
+  connection_map: 'Live Connection Map',
   syslog_issues: 'Syslog Warnings & Errors',
   drift_changes: 'Environment Drift & Changes',
 };
@@ -55,6 +57,7 @@ export const DEFAULT_DASHBOARD_LAYOUT: DashboardTileConfig[] = [
   { id: 'wifi_traffic', span: 6, visible: true },
   { id: 'top_inbound', span: 6, visible: true },
   { id: 'top_outbound', span: 6, visible: true },
+  { id: 'connection_map', span: 12, visible: false },
   { id: 'syslog_issues', span: 12, visible: true },
   { id: 'drift_changes', span: 12, visible: true },
 ];

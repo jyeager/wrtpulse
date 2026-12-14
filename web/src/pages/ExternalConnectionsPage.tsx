@@ -12,9 +12,11 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
+  FormControlLabel,
   IconButton,
   Paper,
   Stack,
+  Switch,
   Table,
   TableBody,
   TableCell,
@@ -37,6 +39,9 @@ import ZoomInIcon from '@mui/icons-material/ZoomIn';
 import ZoomOutIcon from '@mui/icons-material/ZoomOut';
 import CenterFocusStrongIcon from '@mui/icons-material/CenterFocusStrong';
 import CloseIcon from '@mui/icons-material/Close';
+import OpenInFullIcon from '@mui/icons-material/OpenInFull';
+import CloseFullscreenIcon from '@mui/icons-material/CloseFullscreen';
+import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
 
 import { api, ApiError, ExternalConnection, ExternalConnectionsSnapshot } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -75,7 +80,34 @@ export function ExternalConnectionsPage() {
   const [search, setSearch] = useState('');
   const [selectedIP, setSelectedIP] = useState<string | null>(null);
   const [selectedClusterKey, setSelectedClusterKey] = useState<string | null>(null);
+  const [mapExpanded, setMapExpanded] = useState(false);
+  const [animateFlows, setAnimateFlows] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem('wrtpulse_map_animate_flows');
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
   const [zoom, setZoom] = useState(1);
+
+  const toggleAnimateFlows = (next: boolean) => {
+    setAnimateFlows(next);
+    try {
+      window.localStorage.setItem('wrtpulse_map_animate_flows', next ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  useEffect(() => {
+    if (!mapExpanded) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMapExpanded(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mapExpanded]);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const dragRef = useRef<{
@@ -264,6 +296,482 @@ export function ExternalConnectionsPage() {
     };
   };
 
+  const inboundColor = theme.palette.mode === 'dark' ? '#38bdf8' : '#0284c7';
+  const outboundColor = theme.palette.mode === 'dark' ? '#34d399' : '#059669';
+
+  const animatedFlows = useMemo(() => {
+    if (!animateFlows || !homePt) return [];
+    const activeWithCoords = filtered.filter((c) => c.state === 'active' && c.has_coords);
+    // Prioritize highest-throughput / highest-volume flows so animations stay buttery smooth.
+    const sorted = [...activeWithCoords].sort(
+      (a, b) => (b.rx_bps + b.tx_bps) - (a.rx_bps + a.tx_bps) || (b.rx_bytes + b.tx_bytes) - (a.rx_bytes + a.tx_bytes),
+    );
+    return sorted.slice(0, 36).map((c, idx) => {
+      const dst = projectLonLat(c.lon ?? 0, c.lat ?? 0);
+      const mx = (homePt.x + dst.x) / 2;
+      const dist = Math.hypot(dst.x - homePt.x, dst.y - homePt.y);
+      const lift = Math.min(70, Math.max(24, dist * 0.18));
+      const my = Math.min(homePt.y, dst.y) - lift;
+      const isOutbound = c.tx_bps > c.rx_bps || (c.tx_bps === 0 && c.rx_bps === 0 && c.tx_bytes > c.rx_bytes);
+      const totalBps = (c.rx_bps || 0) + (c.tx_bps || 0);
+      // Faster animation for higher-throughput flows (1.3s to 3.4s).
+      const speedFactor = Math.min(1, Math.log10(Math.max(1000, totalBps)) / 8);
+      const dur = +(3.4 - speedFactor * 2.0).toFixed(2);
+      const radius = Math.min(4.2, Math.max(2.2, 2.2 + speedFactor * 1.8));
+      const d = isOutbound
+        ? `M ${homePt.x} ${homePt.y} Q ${mx} ${my} ${dst.x} ${dst.y}`
+        : `M ${dst.x} ${dst.y} Q ${mx} ${my} ${homePt.x} ${homePt.y}`;
+      return {
+        ip: c.remote_ip,
+        d,
+        isOutbound,
+        color: isOutbound ? outboundColor : inboundColor,
+        dur,
+        begin: `${((idx * 0.19) % 2.4).toFixed(2)}s`,
+        radius,
+      };
+    });
+  }, [animateFlows, homePt, filtered, inboundColor, outboundColor]);
+
+  const showLiveAnim = animateFlows && !paused;
+
+  const renderMapCanvas = (expanded: boolean) => (
+    <Box
+      sx={{
+        position: 'relative',
+        width: '100%',
+        height: expanded ? '100%' : 'auto',
+        flex: expanded ? 1 : undefined,
+        minHeight: expanded ? 0 : undefined,
+        overflow: 'hidden',
+        borderRadius: expanded ? 0 : 2,
+        bgcolor: theme.palette.mode === 'dark' ? '#0f172a' : '#eef4fb',
+        border: expanded ? 0 : 1,
+        borderColor: 'divider',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        '@keyframes wrtpulseDashFlow': {
+          to: { strokeDashoffset: -24 },
+        },
+        '@keyframes wrtpulsePulseRing': {
+          '0%': { transform: 'scale(1)', opacity: 0.65 },
+          '100%': { transform: 'scale(2.5)', opacity: 0 },
+        },
+      }}
+    >
+      <svg
+        viewBox="0 18 1000 412"
+        width="100%"
+        height={expanded ? '100%' : undefined}
+        preserveAspectRatio="xMidYMid meet"
+        style={{
+          display: 'block',
+          maxHeight: expanded ? '100%' : 440,
+          touchAction: zoom > 1 ? 'none' : 'auto',
+          cursor: zoom > 1 ? (isDragging ? 'grabbing' : 'grab') : 'default',
+          userSelect: 'none',
+        }}
+        onPointerDown={(e) => {
+          if (zoom <= 1 || e.button !== 0) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          dragRef.current = {
+            active: true,
+            startClientX: e.clientX,
+            startClientY: e.clientY,
+            startPanX: pan.x,
+            startPanY: pan.y,
+            moved: false,
+          };
+          setIsDragging(true);
+        }}
+        onPointerMove={(e) => {
+          if (!dragRef.current.active) return;
+          const dxPx = e.clientX - dragRef.current.startClientX;
+          const dyPx = e.clientY - dragRef.current.startClientY;
+          if (Math.hypot(dxPx, dyPx) > 4) {
+            dragRef.current.moved = true;
+          }
+          const ctm = e.currentTarget.getScreenCTM();
+          if (!ctm || ctm.a === 0 || ctm.d === 0) return;
+          const dxSvg = dxPx / ctm.a;
+          const dySvg = dyPx / ctm.d;
+          setPan(clampPan(dragRef.current.startPanX + dxSvg, dragRef.current.startPanY + dySvg, zoom));
+        }}
+        onPointerUp={(e) => {
+          if (!dragRef.current.active) return;
+          dragRef.current.active = false;
+          setIsDragging(false);
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          }
+        }}
+        onPointerCancel={() => {
+          dragRef.current.active = false;
+          setIsDragging(false);
+        }}
+        onClick={() => {
+          if (dragRef.current.moved) {
+            dragRef.current.moved = false;
+            return;
+          }
+          setSelectedClusterKey(null);
+          setSelectedIP(null);
+        }}
+      >
+        <defs>
+          <filter id={expanded ? 'flowGlowFull' : 'flowGlowInline'} x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation="2.2" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        </defs>
+        <g transform={`translate(${500 - 500 * zoom + pan.x}, ${224 - 224 * zoom + pan.y}) scale(${zoom})`}>
+          {/* Subtle lat/lon graticule */}
+          {[-60, -30, 0, 30, 60].map((lat) => {
+            const y = ((90 - lat) / 180) * 500;
+            return (
+              <line
+                key={`lat-${lat}`}
+                x1={0}
+                y1={y}
+                x2={1000}
+                y2={y}
+                stroke={theme.palette.divider}
+                strokeWidth={lat === 0 ? 0.8 / zoom : 0.4 / zoom}
+                strokeDasharray={lat === 0 ? undefined : '3 4'}
+                opacity={0.45}
+              />
+            );
+          })}
+          {[-120, -60, 0, 60, 120].map((lon) => {
+            const x = ((lon + 180) / 360) * 1000;
+            return (
+              <line
+                key={`lon-${lon}`}
+                x1={x}
+                y1={0}
+                x2={x}
+                y2={500}
+                stroke={theme.palette.divider}
+                strokeWidth={0.4 / zoom}
+                strokeDasharray="3 4"
+                opacity={0.35}
+              />
+            );
+          })}
+
+          {/* Natural Earth 110m countries (bundled offline) */}
+          {(() => {
+            const activeCountries = new Set(
+              filtered
+                .filter((c) => c.state === 'active' && c.country_code)
+                .map((c) => c.country_code!.toUpperCase()),
+            );
+            const landFill = theme.palette.mode === 'dark' ? '#1e293b' : '#cbd5e1';
+            const activeLandFill = theme.palette.mode === 'dark' ? '#1e3a5f' : '#bfdbfe';
+            const borderStroke = theme.palette.mode === 'dark' ? '#334155' : '#94a3b8';
+            return WORLD_COUNTRY_PATHS.map((country) => {
+              const hasActive = activeCountries.has(country.id.toUpperCase());
+              return (
+                <path
+                  key={`${country.id}-${country.name}`}
+                  d={country.d}
+                  fill={hasActive ? activeLandFill : landFill}
+                  stroke={borderStroke}
+                  strokeWidth={0.6 / zoom}
+                  strokeLinejoin="round"
+                >
+                  <title>{country.name}</title>
+                </path>
+              );
+            });
+          })()}
+
+          {/* Connection Arcs from optional Home Origin */}
+          {homePt &&
+            filtered
+              .filter((c) => c.has_coords)
+              .map((c) => {
+                const dst = projectLonLat(c.lon ?? 0, c.lat ?? 0);
+                const st = markerStyle(c);
+                const mx = (homePt.x + dst.x) / 2;
+                const dist = Math.hypot(dst.x - homePt.x, dst.y - homePt.y);
+                const lift = Math.min(70, Math.max(24, dist * 0.18));
+                const my = Math.min(homePt.y, dst.y) - lift;
+                const isSel = selectedIPSet.has(c.remote_ip);
+                const isOutbound = c.tx_bps > c.rx_bps || (c.tx_bps === 0 && c.rx_bps === 0 && c.tx_bytes > c.rx_bytes);
+                const arcStroke = isSel
+                  ? theme.palette.secondary.main
+                  : c.state === 'active' && animateFlows
+                    ? isOutbound
+                      ? outboundColor
+                      : inboundColor
+                    : st.fill;
+                const pathD = isOutbound
+                  ? `M ${homePt.x} ${homePt.y} Q ${mx} ${my} ${dst.x} ${dst.y}`
+                  : `M ${dst.x} ${dst.y} Q ${mx} ${my} ${homePt.x} ${homePt.y}`;
+                return (
+                  <g key={`arc-${c.remote_ip}`}>
+                    {/* Solid base line from source to destination */}
+                    <path
+                      d={pathD}
+                      fill="none"
+                      stroke={arcStroke}
+                      strokeWidth={(isSel ? 2.4 : c.state === 'active' ? 1.35 : 0.9) / Math.sqrt(zoom)}
+                      strokeDasharray={c.state === 'fading' ? '4 4' : undefined}
+                      opacity={isSel ? 0.95 : st.opacity * (showLiveAnim && c.state === 'active' ? 0.35 : 0.65)}
+                    />
+                    {/* Animated directional flow overlay */}
+                    {showLiveAnim && c.state === 'active' && (
+                      <path
+                        d={pathD}
+                        fill="none"
+                        stroke={arcStroke}
+                        strokeWidth={(isSel ? 2.6 : 1.7) / Math.sqrt(zoom)}
+                        strokeDasharray="7 9"
+                        strokeLinecap="round"
+                        opacity={isSel ? 1 : 0.85}
+                        style={{ animation: 'wrtpulseDashFlow 1.2s linear infinite' }}
+                      />
+                    )}
+                  </g>
+                );
+              })}
+
+          {/* Live Animated Flow Orbs traveling along active arcs */}
+          {showLiveAnim &&
+            homePt &&
+            animatedFlows.map((fl) => (
+              <circle
+                key={`orb-${fl.ip}`}
+                r={fl.radius / Math.sqrt(zoom)}
+                fill={fl.color}
+                filter={`url(#${expanded ? 'flowGlowFull' : 'flowGlowInline'})`}
+                opacity={0.95}
+                style={{ pointerEvents: 'none' }}
+              >
+                <animateMotion
+                  dur={`${fl.dur}s`}
+                  begin={fl.begin}
+                  repeatCount="indefinite"
+                  path={fl.d}
+                />
+              </circle>
+            ))}
+
+          {/* Home Origin Marker */}
+          {homePt && (
+            <g transform={`translate(${homePt.x}, ${homePt.y})`}>
+              {showLiveAnim && (snapshot?.active_count ?? 0) > 0 && (
+                <circle
+                  r={7 / Math.sqrt(zoom)}
+                  fill="none"
+                  stroke={theme.palette.success.main}
+                  strokeWidth={1.6 / Math.sqrt(zoom)}
+                  style={{
+                    transformOrigin: '0px 0px',
+                    animation: 'wrtpulsePulseRing 2.2s ease-out infinite',
+                  }}
+                />
+              )}
+              <circle
+                r={6 / Math.sqrt(zoom)}
+                fill={theme.palette.success.main}
+                stroke="#fff"
+                strokeWidth={1.8 / Math.sqrt(zoom)}
+              >
+                <title>{snapshot?.home_label ? `Home: ${snapshot.home_label}` : 'Home Origin'}</title>
+              </circle>
+            </g>
+          )}
+
+          {/* Remote Destination Markers (clustered by location so co-located IPs are all accessible) */}
+          {mapClusters.map((cl, clIdx) => {
+            const isActive = cl.activeCount > 0;
+            const isSel =
+              selectedClusterKey === cl.key ||
+              cl.connections.some((c) => selectedIP === c.remote_ip);
+            const fill = isActive ? theme.palette.primary.main : theme.palette.text.disabled;
+            const stroke = isActive ? theme.palette.background.paper : theme.palette.divider;
+            const opacity = isActive ? 0.92 : Math.max(0.22, 0.72 * (1 - cl.minFadeProgress * 0.75));
+            const radius = Math.min(11, Math.max(4.8, 4.2 + Math.sqrt(cl.totalFlows) * 1.2)) / Math.sqrt(zoom);
+            return (
+              <g
+                key={`cl-${cl.key}`}
+                transform={`translate(${cl.x}, ${cl.y})`}
+                style={{ cursor: 'pointer' }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (dragRef.current.moved) {
+                    dragRef.current.moved = false;
+                    return;
+                  }
+                  if (selectedClusterKey === cl.key) {
+                    setSelectedClusterKey(null);
+                    setSelectedIP(null);
+                  } else {
+                    setSelectedClusterKey(cl.key);
+                    setSelectedIP(cl.connections.length === 1 ? cl.connections[0].remote_ip : null);
+                  }
+                }}
+              >
+                {isActive && showLiveAnim && (
+                  <circle
+                    r={radius + 2 / Math.sqrt(zoom)}
+                    fill="none"
+                    stroke={isSel ? theme.palette.secondary.main : inboundColor}
+                    strokeWidth={1.2 / Math.sqrt(zoom)}
+                    style={{
+                      transformOrigin: '0px 0px',
+                      animation: `wrtpulsePulseRing 2.6s ease-out ${((clIdx * 0.27) % 2.2).toFixed(2)}s infinite`,
+                    }}
+                  />
+                )}
+                {isActive && (
+                  <circle
+                    r={radius + 4 / Math.sqrt(zoom)}
+                    fill={isSel ? theme.palette.secondary.main : fill}
+                    opacity={isSel ? 0.42 : 0.22}
+                  />
+                )}
+                <circle
+                  r={isSel ? radius + 1.8 / Math.sqrt(zoom) : radius}
+                  fill={isSel ? theme.palette.secondary.main : fill}
+                  stroke={stroke}
+                  strokeWidth={1.3 / Math.sqrt(zoom)}
+                  opacity={isSel ? 1 : opacity}
+                />
+                {cl.connections.length > 1 && (
+                  <text
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fontSize={7.5 / Math.sqrt(zoom)}
+                    fontWeight={700}
+                    fill="#fff"
+                    style={{ pointerEvents: 'none', userSelect: 'none' }}
+                  >
+                    {cl.connections.length}
+                  </text>
+                )}
+                <title>
+                  {`${cl.label} (${cl.connections.length} ${cl.connections.length === 1 ? 'host' : 'hosts'} — click to inspect)`}
+                </title>
+              </g>
+            );
+          })}
+        </g>
+      </svg>
+
+      {/* Bottom-left live flow legend */}
+      {animateFlows && (
+        <Paper
+          elevation={2}
+          sx={{
+            position: 'absolute',
+            bottom: 10,
+            left: 10,
+            px: 1.25,
+            py: 0.5,
+            borderRadius: 999,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1.25,
+            flexWrap: 'wrap',
+            bgcolor: theme.palette.mode === 'dark' ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.88)',
+            backdropFilter: 'blur(6px)',
+            border: 1,
+            borderColor: 'divider',
+            pointerEvents: 'none',
+          }}
+        >
+          {homePt ? (
+            <>
+              <Stack direction="row" spacing={0.5} alignItems="center">
+                <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: inboundColor }} />
+                <Typography variant="caption" fontSize={11}>
+                  Inbound (Dest → Home)
+                </Typography>
+              </Stack>
+              <Stack direction="row" spacing={0.5} alignItems="center">
+                <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: outboundColor }} />
+                <Typography variant="caption" fontSize={11}>
+                  Outbound (Home → Dest)
+                </Typography>
+              </Stack>
+            </>
+          ) : (
+            <Typography variant="caption" fontSize={11} color="text.secondary">
+              Set Home Location in Settings → Metrics &amp; GeoIP to animate origin-to-destination arcs
+            </Typography>
+          )}
+        </Paper>
+      )}
+    </Box>
+  );
+
+  const renderMapControls = (expanded: boolean) => (
+    <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
+      <FormControlLabel
+        sx={{ mr: 0.5, ml: 0 }}
+        control={
+          <Switch
+            size="small"
+            checked={animateFlows}
+            onChange={(_, checked) => toggleAnimateFlows(checked)}
+          />
+        }
+        label={
+          <Stack direction="row" spacing={0.4} alignItems="center">
+            <AutoAwesomeOutlinedIcon sx={{ fontSize: 15, color: animateFlows ? 'primary.main' : 'text.secondary' }} />
+            <Typography variant="caption" fontWeight={600}>
+              Animate Flows
+            </Typography>
+          </Stack>
+        }
+      />
+      {zoom > 1 && (
+        <Typography variant="caption" color="text.secondary" sx={{ mr: 0.25 }}>
+          {zoom.toFixed(1)}x · drag to pan
+        </Typography>
+      )}
+      <Tooltip title="Zoom in">
+        <IconButton size="small" onClick={() => applyZoom(zoom + 0.5)} aria-label="Zoom in">
+          <ZoomInIcon fontSize="small" />
+        </IconButton>
+      </Tooltip>
+      <Tooltip title="Zoom out">
+        <IconButton size="small" onClick={() => applyZoom(zoom - 0.5)} aria-label="Zoom out">
+          <ZoomOutIcon fontSize="small" />
+        </IconButton>
+      </Tooltip>
+      <Tooltip title="Reset zoom and pan">
+        <IconButton
+          size="small"
+          aria-label="Reset zoom and pan"
+          onClick={() => {
+            setZoom(1);
+            setPan({ x: 0, y: 0 });
+          }}
+        >
+          <CenterFocusStrongIcon fontSize="small" />
+        </IconButton>
+      </Tooltip>
+      <Tooltip title={expanded ? 'Exit expanded map (Esc)' : 'Expand map to full screen'}>
+        <IconButton
+          size="small"
+          color={expanded ? 'primary' : 'default'}
+          onClick={() => setMapExpanded((v) => !v)}
+          aria-label={expanded ? 'Exit expanded map' : 'Expand map'}
+        >
+          {expanded ? <CloseFullscreenIcon fontSize="small" /> : <OpenInFullIcon fontSize="small" />}
+        </IconButton>
+      </Tooltip>
+    </Stack>
+  );
+
   return (
     <Stack spacing={2.5}>
       <Stack
@@ -302,7 +810,13 @@ export function ExternalConnectionsPage() {
       {/* OFFLINE VECTOR WORLD MAP */}
       <Card variant="outlined">
         <CardContent>
-          <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1.25 }}>
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            alignItems={{ xs: 'flex-start', sm: 'center' }}
+            justifyContent="space-between"
+            spacing={1}
+            sx={{ mb: 1.25 }}
+          >
             <Stack direction="row" spacing={1} alignItems="center">
               <Typography variant="subtitle1" fontWeight={600}>
                 Offline World Map
@@ -313,31 +827,7 @@ export function ExternalConnectionsPage() {
                 <Chip size="small" color="warning" variant="outlined" label="GeoIP .mmdb not installed" />
               )}
             </Stack>
-            {geoLoaded && (
-              <Stack direction="row" spacing={0.5} alignItems="center">
-                {zoom > 1 && (
-                  <Typography variant="caption" color="text.secondary" sx={{ mr: 0.5 }}>
-                    {zoom.toFixed(1)}x · drag to pan
-                  </Typography>
-                )}
-                <IconButton size="small" onClick={() => applyZoom(zoom + 0.5)} aria-label="Zoom in">
-                  <ZoomInIcon fontSize="small" />
-                </IconButton>
-                <IconButton size="small" onClick={() => applyZoom(zoom - 0.5)} aria-label="Zoom out">
-                  <ZoomOutIcon fontSize="small" />
-                </IconButton>
-                <IconButton
-                  size="small"
-                  aria-label="Reset zoom and pan"
-                  onClick={() => {
-                    setZoom(1);
-                    setPan({ x: 0, y: 0 });
-                  }}
-                >
-                  <CenterFocusStrongIcon fontSize="small" />
-                </IconButton>
-              </Stack>
-            )}
+            {geoLoaded && renderMapControls(false)}
           </Stack>
 
           {!geoLoaded ? (
@@ -380,231 +870,14 @@ export function ExternalConnectionsPage() {
             >
               No offline GeoIP <code>.mmdb</code> file is installed in <code>/data/geoip/</code> yet. The External Connections List below still works fully — download the free account-less DB-IP Lite database or upload your own MaxMind/DB-IP <code>.mmdb</code> to plot locations on the offline world map.
             </Alert>
-          ) : (
-            <Box
-              sx={{
-                width: '100%',
-                overflow: 'hidden',
-                borderRadius: 2,
-                bgcolor: theme.palette.mode === 'dark' ? '#0f172a' : '#eef4fb',
-                border: 1,
-                borderColor: 'divider',
-              }}
-            >
-              <svg
-                viewBox="0 18 1000 412"
-                width="100%"
-                style={{
-                  display: 'block',
-                  maxHeight: 420,
-                  touchAction: zoom > 1 ? 'none' : 'auto',
-                  cursor: zoom > 1 ? (isDragging ? 'grabbing' : 'grab') : 'default',
-                  userSelect: 'none',
-                }}
-                onPointerDown={(e) => {
-                  if (zoom <= 1 || e.button !== 0) return;
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  dragRef.current = {
-                    active: true,
-                    startClientX: e.clientX,
-                    startClientY: e.clientY,
-                    startPanX: pan.x,
-                    startPanY: pan.y,
-                    moved: false,
-                  };
-                  setIsDragging(true);
-                }}
-                onPointerMove={(e) => {
-                  if (!dragRef.current.active) return;
-                  const dxPx = e.clientX - dragRef.current.startClientX;
-                  const dyPx = e.clientY - dragRef.current.startClientY;
-                  if (Math.hypot(dxPx, dyPx) > 4) {
-                    dragRef.current.moved = true;
-                  }
-                  const ctm = e.currentTarget.getScreenCTM();
-                  if (!ctm || ctm.a === 0 || ctm.d === 0) return;
-                  const dxSvg = dxPx / ctm.a;
-                  const dySvg = dyPx / ctm.d;
-                  setPan(clampPan(dragRef.current.startPanX + dxSvg, dragRef.current.startPanY + dySvg, zoom));
-                }}
-                onPointerUp={(e) => {
-                  if (!dragRef.current.active) return;
-                  dragRef.current.active = false;
-                  setIsDragging(false);
-                  if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                    e.currentTarget.releasePointerCapture(e.pointerId);
-                  }
-                }}
-                onPointerCancel={() => {
-                  dragRef.current.active = false;
-                  setIsDragging(false);
-                }}
-                onClick={() => {
-                  if (dragRef.current.moved) {
-                    dragRef.current.moved = false;
-                    return;
-                  }
-                  setSelectedClusterKey(null);
-                  setSelectedIP(null);
-                }}
-              >
-                <g transform={`translate(${500 - 500 * zoom + pan.x}, ${224 - 224 * zoom + pan.y}) scale(${zoom})`}>
-                  {/* Subtle lat/lon graticule */}
-                  {[-60, -30, 0, 30, 60].map((lat) => {
-                    const y = ((90 - lat) / 180) * 500;
-                    return (
-                      <line
-                        key={`lat-${lat}`}
-                        x1={0}
-                        y1={y}
-                        x2={1000}
-                        y2={y}
-                        stroke={theme.palette.divider}
-                        strokeWidth={lat === 0 ? 0.8 / zoom : 0.4 / zoom}
-                        strokeDasharray={lat === 0 ? undefined : '3 4'}
-                        opacity={0.45}
-                      />
-                    );
-                  })}
-                  {[-120, -60, 0, 60, 120].map((lon) => {
-                    const x = ((lon + 180) / 360) * 1000;
-                    return (
-                      <line
-                        key={`lon-${lon}`}
-                        x1={x}
-                        y1={0}
-                        x2={x}
-                        y2={500}
-                        stroke={theme.palette.divider}
-                        strokeWidth={0.4 / zoom}
-                        strokeDasharray="3 4"
-                        opacity={0.35}
-                      />
-                    );
-                  })}
-
-                  {/* Natural Earth 110m countries (bundled offline) */}
-                  {(() => {
-                    const activeCountries = new Set(
-                      filtered
-                        .filter((c) => c.state === 'active' && c.country_code)
-                        .map((c) => c.country_code!.toUpperCase()),
-                    );
-                    const landFill = theme.palette.mode === 'dark' ? '#1e293b' : '#cbd5e1';
-                    const activeLandFill = theme.palette.mode === 'dark' ? '#1e3a5f' : '#bfdbfe';
-                    const borderStroke = theme.palette.mode === 'dark' ? '#334155' : '#94a3b8';
-                    return WORLD_COUNTRY_PATHS.map((country) => {
-                      const hasActive = activeCountries.has(country.id.toUpperCase());
-                      return (
-                        <path
-                          key={`${country.id}-${country.name}`}
-                          d={country.d}
-                          fill={hasActive ? activeLandFill : landFill}
-                          stroke={borderStroke}
-                          strokeWidth={0.6 / zoom}
-                          strokeLinejoin="round"
-                        >
-                          <title>{country.name}</title>
-                        </path>
-                      );
-                    });
-                  })()}
-
-                  {/* Connection Arcs from optional Home Origin */}
-                  {homePt &&
-                    filtered
-                      .filter((c) => c.has_coords)
-                      .map((c) => {
-                        const dst = projectLonLat(c.lon ?? 0, c.lat ?? 0);
-                        const st = markerStyle(c);
-                        const mx = (homePt.x + dst.x) / 2;
-                        const my = Math.min(homePt.y, dst.y) - 35;
-                        const isSel = selectedIPSet.has(c.remote_ip);
-                        return (
-                          <path
-                            key={`arc-${c.remote_ip}`}
-                            d={`M ${homePt.x} ${homePt.y} Q ${mx} ${my} ${dst.x} ${dst.y}`}
-                            fill="none"
-                            stroke={isSel ? theme.palette.secondary.main : st.fill}
-                            strokeWidth={isSel ? 2.4 : c.state === 'active' ? 1.4 : 1}
-                            strokeDasharray={c.state === 'fading' ? '4 4' : undefined}
-                            opacity={isSel ? 0.95 : st.opacity * 0.65}
-                          />
-                        );
-                      })}
-
-                  {/* Home Origin Marker */}
-                  {homePt && (
-                    <g transform={`translate(${homePt.x}, ${homePt.y})`}>
-                      <circle r={6} fill={theme.palette.success.main} stroke="#fff" strokeWidth={1.8} />
-                    </g>
-                  )}
-
-                  {/* Remote Destination Markers (clustered by location so co-located IPs are all accessible) */}
-                  {mapClusters.map((cl) => {
-                    const isActive = cl.activeCount > 0;
-                    const isSel =
-                      selectedClusterKey === cl.key ||
-                      cl.connections.some((c) => selectedIP === c.remote_ip);
-                    const fill = isActive ? theme.palette.primary.main : theme.palette.text.disabled;
-                    const stroke = isActive ? theme.palette.background.paper : theme.palette.divider;
-                    const opacity = isActive ? 0.92 : Math.max(0.22, 0.72 * (1 - cl.minFadeProgress * 0.75));
-                    const radius = Math.min(11, Math.max(4.8, 4.2 + Math.sqrt(cl.totalFlows) * 1.2)) / Math.sqrt(zoom);
-                    return (
-                      <g
-                        key={`cl-${cl.key}`}
-                        transform={`translate(${cl.x}, ${cl.y})`}
-                        style={{ cursor: 'pointer' }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (dragRef.current.moved) {
-                            dragRef.current.moved = false;
-                            return;
-                          }
-                          if (selectedClusterKey === cl.key) {
-                            setSelectedClusterKey(null);
-                            setSelectedIP(null);
-                          } else {
-                            setSelectedClusterKey(cl.key);
-                            setSelectedIP(cl.connections.length === 1 ? cl.connections[0].remote_ip : null);
-                          }
-                        }}
-                      >
-                        {isActive && (
-                          <circle
-                            r={radius + 4 / Math.sqrt(zoom)}
-                            fill={isSel ? theme.palette.secondary.main : fill}
-                            opacity={isSel ? 0.42 : 0.22}
-                          />
-                        )}
-                        <circle
-                          r={isSel ? radius + 1.8 / Math.sqrt(zoom) : radius}
-                          fill={isSel ? theme.palette.secondary.main : fill}
-                          stroke={stroke}
-                          strokeWidth={1.3 / Math.sqrt(zoom)}
-                          opacity={isSel ? 1 : opacity}
-                        />
-                        {cl.connections.length > 1 && (
-                          <text
-                            textAnchor="middle"
-                            dominantBaseline="central"
-                            fontSize={7.5 / Math.sqrt(zoom)}
-                            fontWeight={700}
-                            fill="#fff"
-                            style={{ pointerEvents: 'none', userSelect: 'none' }}
-                          >
-                            {cl.connections.length}
-                          </text>
-                        )}
-                        <title>
-                          {`${cl.label} (${cl.connections.length} ${cl.connections.length === 1 ? 'host' : 'hosts'} — click to inspect)`}
-                        </title>
-                      </g>
-                    );
-                  })}
-                </g>
-              </svg>
+          ) : mapExpanded ? (
+            <Box sx={{ py: 5, textAlign: 'center', borderRadius: 2, border: 1, borderColor: 'divider', bgcolor: 'action.hover' }}>
+              <Typography variant="body2" color="text.secondary">
+                World map is expanded to full screen.
+              </Typography>
             </Box>
+          ) : (
+            renderMapCanvas(false)
           )}
 
           {/* Selected Map Point Detail Panel */}
@@ -839,6 +1112,132 @@ export function ExternalConnectionsPage() {
           </TableContainer>
         </CardContent>
       </Card>
+
+      {/* Full-Screen Expanded World Map Dialog */}
+      <Dialog
+        fullScreen
+        open={mapExpanded && geoLoaded}
+        onClose={() => setMapExpanded(false)}
+        PaperProps={{
+          sx: {
+            display: 'flex',
+            flexDirection: 'column',
+            bgcolor: theme.palette.mode === 'dark' ? '#0b1120' : '#f8fafc',
+          },
+        }}
+      >
+        <Stack
+          direction={{ xs: 'column', sm: 'row' }}
+          alignItems={{ xs: 'flex-start', sm: 'center' }}
+          justifyContent="space-between"
+          spacing={1}
+          sx={{
+            px: 2,
+            py: 1.25,
+            borderBottom: 1,
+            borderColor: 'divider',
+            bgcolor: 'background.paper',
+          }}
+        >
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+            <PublicOutlinedIcon color="primary" fontSize="small" />
+            <Typography variant="subtitle1" fontWeight={700}>
+              Live External Connections Map
+            </Typography>
+            <Chip size="small" color="primary" label={`${snapshot?.active_count ?? 0} Active`} />
+            <Chip size="small" variant="outlined" label={`${snapshot?.fading_count ?? 0} Fading`} />
+            <Tooltip title={paused ? 'Resume live stream' : 'Pause live stream'}>
+              <IconButton onClick={() => setPaused((p) => !p)} size="small">
+                {paused ? <PlayArrowOutlinedIcon fontSize="small" /> : <PauseOutlinedIcon fontSize="small" />}
+              </IconButton>
+            </Tooltip>
+          </Stack>
+          {renderMapControls(true)}
+        </Stack>
+
+        <Box sx={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
+          {renderMapCanvas(true)}
+
+          {selectedDetails && (
+            <Paper
+              elevation={6}
+              sx={{
+                position: 'absolute',
+                bottom: 16,
+                right: 16,
+                width: { xs: 'calc(100% - 32px)', sm: 440 },
+                maxHeight: '42vh',
+                overflowY: 'auto',
+                p: 1.5,
+                border: 1,
+                borderColor: 'secondary.main',
+                zIndex: 4,
+              }}
+            >
+              <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
+                <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                  <Typography variant="subtitle2" fontWeight={700}>
+                    {selectedDetails.title}
+                  </Typography>
+                  <Chip
+                    size="small"
+                    color="secondary"
+                    variant="outlined"
+                    label={`${selectedDetails.connections.length} ${selectedDetails.connections.length === 1 ? 'connection' : 'connections'}`}
+                  />
+                </Stack>
+                <IconButton
+                  size="small"
+                  aria-label="Close selected connection details"
+                  onClick={() => {
+                    setSelectedClusterKey(null);
+                    setSelectedIP(null);
+                  }}
+                >
+                  <CloseIcon fontSize="small" />
+                </IconButton>
+              </Stack>
+              <Stack divider={<Divider flexItem />} spacing={1}>
+                {selectedDetails.connections.map((c) => (
+                  <Stack key={c.remote_ip} spacing={0.5} sx={{ opacity: c.state === 'fading' ? 0.72 : 1 }}>
+                    <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
+                      <Typography variant="body2" fontFamily="monospace" fontWeight={600}>
+                        {c.remote_ip}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        {formatBytes(c.rx_bytes + c.tx_bytes)}
+                        {c.rx_bps + c.tx_bps > 0 ? ` · ${formatBps(c.rx_bps + c.tx_bps)}` : ''}
+                      </Typography>
+                    </Stack>
+                    {(c.hostname || c.as_org) && (
+                      <Typography variant="caption" color="text.secondary" noWrap>
+                        {[c.hostname, c.as_org].filter(Boolean).join(' · ')}
+                      </Typography>
+                    )}
+                    {c.source_devices.length > 0 && (
+                      <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
+                        {c.source_devices.slice(0, 4).map((d) => (
+                          <Chip
+                            key={d.ip}
+                            size="small"
+                            label={d.display_name}
+                            variant="outlined"
+                            sx={{ height: 20, fontSize: 11 }}
+                            onClick={() => {
+                              setMapExpanded(false);
+                              navigate(`/devices?q=${encodeURIComponent(d.ip)}`);
+                            }}
+                          />
+                        ))}
+                      </Stack>
+                    )}
+                  </Stack>
+                ))}
+              </Stack>
+            </Paper>
+          )}
+        </Box>
+      </Dialog>
 
       {/* Explicit Opt-In Free DB-IP Lite Download Confirmation Dialog */}
       <Dialog open={geoConfirmOpen} onClose={() => !updatingGeo && setGeoConfirmOpen(false)} maxWidth="sm" fullWidth>

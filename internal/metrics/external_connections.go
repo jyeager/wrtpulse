@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/netip"
 	"sort"
@@ -221,6 +222,31 @@ func (svc *Service) sampleExternalConnections(ctx context.Context) ExternalConne
 	if err != nil {
 		snap.Notice = "Gateway conntrack read failed: " + err.Error()
 		return snap
+	}
+
+	// If Home Lat/Lon isn't explicitly configured in Settings, auto-locate the gateway origin
+	// offline using the NAT'd WAN IP seen in conntrack reply tuples + local GeoIP .mmdb.
+	if snap.HomeLat == 0 && snap.HomeLon == 0 && svc.geoip != nil {
+		tried := map[string]bool{}
+		for _, fl := range flows {
+			cand := strings.TrimSpace(fl.ReplyDstIP)
+			if cand == "" || tried[cand] {
+				continue
+			}
+			tried[cand] = true
+			geo := svc.geoip.Lookup(cand)
+			if geo.HasCoords {
+				snap.HomeLat = geo.Lat
+				snap.HomeLon = geo.Lon
+				loc := strings.TrimSpace(strings.Trim(fmt.Sprintf("%s, %s", geo.City, geo.CountryCode), ", "))
+				if loc != "" {
+					snap.HomeLabel = fmt.Sprintf("%s (%s)", gw.DisplayName, loc)
+				} else {
+					snap.HomeLabel = gw.DisplayName
+				}
+				break
+			}
+		}
 	}
 
 	// Map LAN IPs -> PRD 0002 devices.

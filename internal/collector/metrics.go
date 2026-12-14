@@ -41,9 +41,10 @@ type NodeMetricsSnapshot struct {
 type ConntrackFlow struct {
 	Protocol string // tcp, udp, icmp, etc.
 	State    string // ESTABLISHED, TIME_WAIT, CLOSE, etc.
-	SrcIP    string
-	DstIP    string
-	DstPort  int
+	SrcIP      string
+	DstIP      string
+	ReplyDstIP string
+	DstPort    int
 	RXBytes  uint64
 	TXBytes  uint64
 }
@@ -307,6 +308,9 @@ func ParseConntrackFlows(raw string) []ConntrackFlow {
 			State:    state,
 			SrcIP:    srcs[0],
 			DstIP:    dsts[0],
+		}
+		if len(dsts) > 1 {
+			flow.ReplyDstIP = dsts[1]
 		}
 		if len(dports) > 0 {
 			flow.DstPort = dports[0]

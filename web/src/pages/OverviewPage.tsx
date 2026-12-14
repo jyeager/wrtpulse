@@ -50,6 +50,7 @@ import { useAuth } from '../context/AuthContext';
 import { buildVLANColorMap } from '../components/vlanColors';
 import { TimeSeriesChart } from '../components/TimeSeriesChart';
 import { NodeMetricsDrawer } from '../components/NodeMetricsDrawer';
+import { ConnectionMapTile } from '../components/ConnectionMapTile';
 import {
   DashboardTileConfig,
   DashboardTileID,
@@ -1183,6 +1184,10 @@ export function OverviewPage() {
 
             case 'top_outbound':
               return renderTopDevicesCard('Top Devices · Outbound', 'outbound');
+
+            case 'connection_map':
+              if (!hasNodes) return null;
+              return <ConnectionMapTile />;
 
             case 'syslog_issues':
               if (!logSummary || (logSummary.recent_issues?.length ?? 0) === 0) return null;
