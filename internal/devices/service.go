@@ -455,6 +455,7 @@ func (svc *Service) SyncNow(ctx context.Context) (SyncSummary, error) {
 			c.obs.ConnectionType = "wireless"
 			c.obs.NodeID = r.node.ID
 			c.obs.InterfaceName = st.Ifname
+			c.obs.AttachmentFromL3 = false
 			c.obs.SignalDBm = st.SignalDBm
 			c.obs.TXRateMbps = st.TXRateMbps
 			c.obs.RXRateMbps = st.RXRateMbps
@@ -504,6 +505,7 @@ func (svc *Service) SyncNow(ctx context.Context) (SyncSummary, error) {
 				c.obs.ConnectionType = "wired"
 				c.obs.NodeID = r.node.ID
 				c.obs.InterfaceName = fdb.Port
+				c.obs.AttachmentFromL3 = false
 				if fdb.VLANID > 0 {
 					c.obs.VLANID = fdb.VLANID
 					c.obs.VLANName = vlanNameByID[fdb.VLANID]
@@ -541,6 +543,7 @@ func (svc *Service) SyncNow(ctx context.Context) (SyncSummary, error) {
 			if c.obs.NodeID == "" {
 				c.obs.NodeID = r.node.ID
 				c.obs.InterfaceName = neigh.Device
+				c.obs.AttachmentFromL3 = true
 			}
 		}
 	}

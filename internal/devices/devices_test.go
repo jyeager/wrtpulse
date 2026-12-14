@@ -187,3 +187,67 @@ func TestComputeWANPathWithIntermediateAndMeshAlternate(t *testing.T) {
 		t.Errorf("expected alternate mesh link lnk-mesh, got %+v", p.AlternateLinkIDs)
 	}
 }
+
+func TestL3ARPFallbackPreservesL2Attachment(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	c, err := crypto.LoadOrCreateMasterKey(dir, "devices-test-key")
+	if err != nil {
+		t.Fatalf("LoadOrCreateMasterKey: %v", err)
+	}
+	st, err := store.Open(ctx, filepath.Join(dir, "wrtpulse.db"), c)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	gw, err := st.CreateNode(ctx, store.NodeInput{DisplayName: "Gateway", Host: "192.0.2.1", Transport: store.TransportSSH, Username: "root"})
+	if err != nil {
+		t.Fatalf("CreateNode gw: %v", err)
+	}
+	ap, err := st.CreateNode(ctx, store.NodeInput{DisplayName: "Family AP", Host: "192.0.2.2", Transport: store.TransportSSH, Username: "root"})
+	if err != nil {
+		t.Fatalf("CreateNode ap: %v", err)
+	}
+
+	now := time.Now().UTC()
+	// 1. Device initially observed via L2 bridge FDB on AP port lan2.
+	devID, err := st.UpsertObservedInterface(ctx, store.ObservedInterface{
+		MAC:              "02:aa:bb:cc:dd:99",
+		ConnectionType:   "wired",
+		NodeID:           ap.ID,
+		InterfaceName:    "lan2",
+		AttachmentFromL3: false,
+		VLANID:           38,
+		Online:           true,
+		ObservedAt:       now.Add(-5 * time.Minute),
+	})
+	if err != nil {
+		t.Fatalf("initial upsert: %v", err)
+	}
+
+	// 2. Later, device ages out of AP's FDB and only gateway's STALE ARP on br-lan.38 sees it.
+	if _, err := st.UpsertObservedInterface(ctx, store.ObservedInterface{
+		MAC:              "02:aa:bb:cc:dd:99",
+		ConnectionType:   "wired",
+		NodeID:           gw.ID,
+		InterfaceName:    "br-lan.38",
+		AttachmentFromL3: true,
+		VLANID:           38,
+		Online:           false,
+		ObservedAt:       now,
+	}); err != nil {
+		t.Fatalf("l3 fallback upsert: %v", err)
+	}
+
+	dev, err := st.GetDevice(ctx, devID)
+	if err != nil {
+		t.Fatalf("GetDevice: %v", err)
+	}
+	if len(dev.Interfaces) != 1 {
+		t.Fatalf("expected 1 interface, got %d", len(dev.Interfaces))
+	}
+	if dev.Interfaces[0].NodeID != ap.ID || dev.Interfaces[0].InterfaceName != "lan2" {
+		t.Fatalf("expected L2 attachment %s/lan2 preserved, got %s/%s", ap.ID, dev.Interfaces[0].NodeID, dev.Interfaces[0].InterfaceName)
+	}
+}

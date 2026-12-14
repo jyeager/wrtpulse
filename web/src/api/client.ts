@@ -644,6 +644,8 @@ export interface DeviceSettings {
   archive_after_days: number;
   archive_randomized_days: number;
   traffic_poll_sec: number;
+  auto_update_oui?: boolean;
+  oui_update_days?: number;
   updated_at?: string;
 }
 
@@ -1025,6 +1027,8 @@ export interface MetricsSettings {
   home_lat: number;
   home_lon: number;
   home_label?: string;
+  auto_update_geoip?: boolean;
+  geoip_update_days?: number;
   updated_at?: string;
 }
 

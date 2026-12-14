@@ -23,19 +23,22 @@ func (s *Store) GetMetricsSettings(ctx context.Context) (MetricsSettings, error)
 	var (
 		cfg         MetricsSettings
 		targetsJSON string
+		autoGeoIP   int
 		updatedAt   string
 	)
 	err := s.db.QueryRowContext(ctx, `
-SELECT poll_interval_sec, latency_targets_json, external_fade_sec, home_lat, home_lon, home_label, updated_at
+SELECT poll_interval_sec, latency_targets_json, external_fade_sec, home_lat, home_lon, home_label, auto_update_geoip, geoip_update_days, updated_at
 FROM metrics_settings WHERE id = 1`).Scan(
 		&cfg.PollIntervalSec, &targetsJSON, &cfg.ExternalFadeSec,
-		&cfg.HomeLat, &cfg.HomeLon, &cfg.HomeLabel, &updatedAt,
+		&cfg.HomeLat, &cfg.HomeLon, &cfg.HomeLabel, &autoGeoIP, &cfg.GeoIPUpdateDays, &updatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return MetricsSettings{
 			PollIntervalSec: 10,
 			LatencyTargets:  DefaultLatencyTargets(),
 			ExternalFadeSec: 120,
+			AutoUpdateGeoIP: false,
+			GeoIPUpdateDays: 30,
 		}, nil
 	}
 	if err != nil {
@@ -43,6 +46,10 @@ FROM metrics_settings WHERE id = 1`).Scan(
 	}
 	if err := json.Unmarshal([]byte(targetsJSON), &cfg.LatencyTargets); err != nil || len(cfg.LatencyTargets) == 0 {
 		cfg.LatencyTargets = DefaultLatencyTargets()
+	}
+	cfg.AutoUpdateGeoIP = autoGeoIP != 0
+	if cfg.GeoIPUpdateDays < 1 {
+		cfg.GeoIPUpdateDays = 30
 	}
 	cfg.UpdatedAt = parseTime(updatedAt)
 	return cfg, nil
@@ -61,6 +68,12 @@ func (s *Store) SaveMetricsSettings(ctx context.Context, cfg MetricsSettings) (M
 	}
 	if cfg.ExternalFadeSec > 600 {
 		cfg.ExternalFadeSec = 600
+	}
+	if cfg.GeoIPUpdateDays < 1 {
+		cfg.GeoIPUpdateDays = 30
+	}
+	if cfg.GeoIPUpdateDays > 365 {
+		cfg.GeoIPUpdateDays = 365
 	}
 	cleanTargets := make([]LatencyTarget, 0, len(cfg.LatencyTargets))
 	for _, t := range cfg.LatencyTargets {
@@ -86,8 +99,8 @@ func (s *Store) SaveMetricsSettings(ctx context.Context, cfg MetricsSettings) (M
 	now := time.Now().UTC()
 
 	_, err := s.db.ExecContext(ctx, `
-INSERT INTO metrics_settings (id, poll_interval_sec, latency_targets_json, external_fade_sec, home_lat, home_lon, home_label, updated_at)
-VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO metrics_settings (id, poll_interval_sec, latency_targets_json, external_fade_sec, home_lat, home_lon, home_label, auto_update_geoip, geoip_update_days, updated_at)
+VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
 	poll_interval_sec = excluded.poll_interval_sec,
 	latency_targets_json = excluded.latency_targets_json,
@@ -95,9 +108,12 @@ ON CONFLICT(id) DO UPDATE SET
 	home_lat = excluded.home_lat,
 	home_lon = excluded.home_lon,
 	home_label = excluded.home_label,
+	auto_update_geoip = excluded.auto_update_geoip,
+	geoip_update_days = excluded.geoip_update_days,
 	updated_at = excluded.updated_at`,
 		cfg.PollIntervalSec, string(targetsJSON), cfg.ExternalFadeSec,
-		cfg.HomeLat, cfg.HomeLon, strings.TrimSpace(cfg.HomeLabel), formatTime(now),
+		cfg.HomeLat, cfg.HomeLon, strings.TrimSpace(cfg.HomeLabel),
+		boolToInt(cfg.AutoUpdateGeoIP), cfg.GeoIPUpdateDays, formatTime(now),
 	)
 	if err != nil {
 		return MetricsSettings{}, fmt.Errorf("save metrics_settings: %w", err)

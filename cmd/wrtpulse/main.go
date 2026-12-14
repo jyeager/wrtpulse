@@ -123,6 +123,7 @@ func run(logger *slog.Logger) error {
 	sysSvc.SetAlertCallback(alrtEng.EvaluateSyslogBatch)
 	alrtEng.Start(ctx)
 	sysSvc.Start(ctx)
+	startOfflineDBAutoUpdater(ctx, st, ouiDB, geoMgr, logger)
 	if rawInterval := os.Getenv("WRTPULSE_DRIFT_REFRESH_INTERVAL"); rawInterval != "" {
 		if d, parseErr := time.ParseDuration(rawInterval); parseErr == nil && d > 0 {
 			logger.Info("periodic environment drift refresh enabled", "interval", d.String())
@@ -159,4 +160,73 @@ func run(logger *slog.Logger) error {
 	case err := <-errCh:
 		return err
 	}
+}
+
+// startOfflineDBAutoUpdater periodically checks opt-in auto-update toggles for the offline
+// MAC OUI and GeoIP/ASN databases and refreshes them when older than the configured cadence.
+func startOfflineDBAutoUpdater(ctx context.Context, st *store.Store, ouiDB *oui.Database, geoMgr *geoip.Manager, logger *slog.Logger) {
+	checkOnce := func() {
+		if devCfg, err := st.GetDeviceSettings(ctx); err == nil && devCfg.AutoUpdateOUI {
+			days := devCfg.OUIUpdateDays
+			if days < 1 {
+				days = 30
+			}
+			interval := time.Duration(days) * 24 * time.Hour
+			status := ouiDB.Status()
+			if status.Source != "custom" || time.Since(status.UpdatedAt) >= interval {
+				dlCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+				newSt, dlErr := ouiDB.DownloadLatest(dlCtx)
+				cancel()
+				if dlErr != nil {
+					logger.Warn("auto-update MAC OUI database failed", "err", dlErr)
+				} else {
+					backfilled, _ := st.BackfillOUIVendors(ctx, ouiDB.Lookup)
+					logger.Info("auto-updated MAC OUI database", "entries", newSt.EntryCount, "backfilled_interfaces", backfilled)
+				}
+			}
+		}
+
+		if metCfg, err := st.GetMetricsSettings(ctx); err == nil && metCfg.AutoUpdateGeoIP {
+			days := metCfg.GeoIPUpdateDays
+			if days < 1 {
+				days = 30
+			}
+			interval := time.Duration(days) * 24 * time.Hour
+			gSt := geoMgr.Status()
+			needsGeo := !gSt.CityLoaded || !gSt.ASNLoaded ||
+				gSt.CityBuildAt.IsZero() || time.Since(gSt.CityBuildAt) >= interval ||
+				gSt.ASNBuildAt.IsZero() || time.Since(gSt.ASNBuildAt) >= interval
+			if needsGeo {
+				dlCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+				newGeo, dlErr := geoMgr.DownloadFreeDBIP(dlCtx)
+				cancel()
+				if dlErr != nil {
+					logger.Warn("auto-update GeoIP/ASN database failed", "err", dlErr)
+				} else {
+					logger.Info("auto-updated GeoIP/ASN database", "city_loaded", newGeo.CityLoaded, "asn_loaded", newGeo.ASNLoaded)
+				}
+			}
+		}
+	}
+
+	go func() {
+		// Short initial delay so startup stays snappy, then check every 6 hours.
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(30 * time.Second):
+			checkOnce()
+		}
+
+		ticker := time.NewTicker(6 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				checkOnce()
+			}
+		}
+	}()
 }

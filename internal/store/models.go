@@ -466,6 +466,8 @@ type DeviceSettings struct {
 	ArchiveAfterDays      int       `json:"archive_after_days"`
 	ArchiveRandomizedDays int       `json:"archive_randomized_days"`
 	TrafficPollSec        int       `json:"traffic_poll_sec"`
+	AutoUpdateOUI         bool      `json:"auto_update_oui"`
+	OUIUpdateDays         int       `json:"oui_update_days"`
 	UpdatedAt             time.Time `json:"updated_at"`
 }
 
@@ -515,6 +517,8 @@ type MetricsSettings struct {
 	HomeLat         float64         `json:"home_lat"`
 	HomeLon         float64         `json:"home_lon"`
 	HomeLabel       string          `json:"home_label,omitempty"`
+	AutoUpdateGeoIP bool            `json:"auto_update_geoip"`
+	GeoIPUpdateDays int             `json:"geoip_update_days"`
 	UpdatedAt       time.Time       `json:"updated_at"`
 }
 

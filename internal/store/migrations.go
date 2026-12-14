@@ -742,4 +742,14 @@ CREATE INDEX IF NOT EXISTS idx_traffic_flows_dst ON traffic_flow_metrics(tier, d
 CREATE INDEX IF NOT EXISTS idx_traffic_flows_vlan ON traffic_flow_metrics(tier, vlan_id, bucket_ts);
 `,
 	},
+	{
+		version: 10,
+		sql: `
+-- Opt-in periodic auto-update settings for offline MAC OUI and GeoIP/ASN databases.
+ALTER TABLE device_settings ADD COLUMN auto_update_oui INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE device_settings ADD COLUMN oui_update_days INTEGER NOT NULL DEFAULT 30;
+ALTER TABLE metrics_settings ADD COLUMN auto_update_geoip INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE metrics_settings ADD COLUMN geoip_update_days INTEGER NOT NULL DEFAULT 30;
+`,
+	},
 }

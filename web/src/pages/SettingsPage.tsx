@@ -187,6 +187,8 @@ export function SettingsPage() {
     archive_after_days: 30,
     archive_randomized_days: 7,
     traffic_poll_sec: 2,
+    auto_update_oui: false,
+    oui_update_days: 30,
   });
   const [savingDevSettings, setSavingDevSettings] = useState(false);
   const [ouiStatus, setOuiStatus] = useState<OUIStatus | null>(null);
@@ -203,6 +205,8 @@ export function SettingsPage() {
     home_lat: 0,
     home_lon: 0,
     home_label: '',
+    auto_update_geoip: false,
+    geoip_update_days: 30,
   });
   const [newTargetHost, setNewTargetHost] = useState('');
   const [newTargetLabel, setNewTargetLabel] = useState('');
@@ -1773,6 +1777,52 @@ export function SettingsPage() {
                         <Typography variant="caption" color="text.secondary">
                           Updating hot-reloads the in-memory lookup table immediately without restarting wrtpulse and automatically backfills previously unknown vendors.
                         </Typography>
+                        <Divider />
+                        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ xs: 'flex-start', sm: 'center' }} justifyContent="space-between">
+                          <FormControlLabel
+                            control={
+                              <Switch
+                                checked={Boolean(devSettings.auto_update_oui)}
+                                onChange={async (_, checked) => {
+                                  const next = { ...devSettings, auto_update_oui: checked, oui_update_days: devSettings.oui_update_days || 30 };
+                                  setDevSettings(next);
+                                  try {
+                                    const saved = await api.updateDeviceSettings(next);
+                                    setDevSettings(saved);
+                                    setToast(checked ? 'Enabled automatic MAC OUI database updates' : 'Disabled automatic MAC OUI database updates');
+                                  } catch (err) {
+                                    setError(err instanceof ApiError ? err.message : 'Failed to update OUI auto-update setting');
+                                  }
+                                }}
+                              />
+                            }
+                            label="Auto-update MAC OUI DB"
+                          />
+                          {devSettings.auto_update_oui && (
+                            <FormControl size="small" sx={{ minWidth: 160 }}>
+                              <InputLabel>Refresh Every</InputLabel>
+                              <Select
+                                label="Refresh Every"
+                                value={devSettings.oui_update_days || 30}
+                                onChange={async (e) => {
+                                  const next = { ...devSettings, oui_update_days: Number(e.target.value) };
+                                  setDevSettings(next);
+                                  try {
+                                    const saved = await api.updateDeviceSettings(next);
+                                    setDevSettings(saved);
+                                    setToast(`MAC OUI auto-update interval set to every ${saved.oui_update_days} days`);
+                                  } catch (err) {
+                                    setError(err instanceof ApiError ? err.message : 'Failed to update OUI interval');
+                                  }
+                                }}
+                              >
+                                <MenuItem value={7}>Weekly (7 days)</MenuItem>
+                                <MenuItem value={14}>Every 14 days</MenuItem>
+                                <MenuItem value={30}>Monthly (30 days)</MenuItem>
+                              </Select>
+                            </FormControl>
+                          )}
+                        </Stack>
                       </Stack>
                     </CardContent>
                   </Card>
@@ -1983,6 +2033,52 @@ export function SettingsPage() {
                         <Typography variant="caption" color="text.secondary">
                           Hot-reloads immediately into memory without restarting wrtpulse. Retention tiers are automatic: raw 30s (24h) → 5m rollups (7d) → 1h rollups (30d).
                         </Typography>
+                        <Divider />
+                        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ xs: 'flex-start', sm: 'center' }} justifyContent="space-between">
+                          <FormControlLabel
+                            control={
+                              <Switch
+                                checked={Boolean(metricsCfg.auto_update_geoip)}
+                                onChange={async (_, checked) => {
+                                  const next = { ...metricsCfg, auto_update_geoip: checked, geoip_update_days: metricsCfg.geoip_update_days || 30 };
+                                  setMetricsCfg(next);
+                                  try {
+                                    const saved = await api.updateMetricsSettings(next);
+                                    setMetricsCfg(saved);
+                                    setToast(checked ? 'Enabled automatic GeoIP & ASN database updates' : 'Disabled automatic GeoIP & ASN database updates');
+                                  } catch (err) {
+                                    setError(err instanceof ApiError ? err.message : 'Failed to update GeoIP auto-update setting');
+                                  }
+                                }}
+                              />
+                            }
+                            label="Auto-update GeoIP & ASN DB"
+                          />
+                          {metricsCfg.auto_update_geoip && (
+                            <FormControl size="small" sx={{ minWidth: 160 }}>
+                              <InputLabel>Refresh Every</InputLabel>
+                              <Select
+                                label="Refresh Every"
+                                value={metricsCfg.geoip_update_days || 30}
+                                onChange={async (e) => {
+                                  const next = { ...metricsCfg, geoip_update_days: Number(e.target.value) };
+                                  setMetricsCfg(next);
+                                  try {
+                                    const saved = await api.updateMetricsSettings(next);
+                                    setMetricsCfg(saved);
+                                    setToast(`GeoIP auto-update interval set to every ${saved.geoip_update_days} days`);
+                                  } catch (err) {
+                                    setError(err instanceof ApiError ? err.message : 'Failed to update GeoIP interval');
+                                  }
+                                }}
+                              >
+                                <MenuItem value={7}>Weekly (7 days)</MenuItem>
+                                <MenuItem value={14}>Every 14 days</MenuItem>
+                                <MenuItem value={30}>Monthly (30 days)</MenuItem>
+                              </Select>
+                            </FormControl>
+                          )}
+                        </Stack>
                       </Stack>
                     </CardContent>
                   </Card>

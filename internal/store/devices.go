@@ -29,10 +29,11 @@ type ObservedInterface struct {
 	OUIVendor       string
 	IsRandomizedMAC bool
 	Hostname        string
-	ConnectionType  string // wired, wireless, unknown
-	NodeID          string
-	InterfaceName   string
-	VLANID          int
+	ConnectionType   string // wired, wireless, unknown
+	NodeID           string
+	InterfaceName    string
+	AttachmentFromL3 bool // true when NodeID/InterfaceName came only from L3 ARP/NDP (e.g., br-lan.38), not L2 FDB/Wi-Fi
+	VLANID           int
 	VLANName        string
 	WirelessVIFID   string
 	SSID            string
@@ -51,14 +52,15 @@ type ObservedInterface struct {
 // GetDeviceSettings returns configurable sync/archive/traffic intervals with safe defaults.
 func (s *Store) GetDeviceSettings(ctx context.Context) (DeviceSettings, error) {
 	var (
-		cfg       DeviceSettings
-		updatedAt string
+		cfg        DeviceSettings
+		autoOUI    int
+		updatedAt  string
 	)
 	err := s.db.QueryRowContext(ctx, `
-SELECT sync_interval_sec, archive_after_days, archive_randomized_days, traffic_poll_sec, updated_at
+SELECT sync_interval_sec, archive_after_days, archive_randomized_days, traffic_poll_sec, auto_update_oui, oui_update_days, updated_at
 FROM device_settings WHERE id = 1`).Scan(
 		&cfg.SyncIntervalSec, &cfg.ArchiveAfterDays, &cfg.ArchiveRandomizedDays,
-		&cfg.TrafficPollSec, &updatedAt,
+		&cfg.TrafficPollSec, &autoOUI, &cfg.OUIUpdateDays, &updatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return DeviceSettings{
@@ -66,10 +68,16 @@ FROM device_settings WHERE id = 1`).Scan(
 			ArchiveAfterDays:      30,
 			ArchiveRandomizedDays: 7,
 			TrafficPollSec:        2,
+			AutoUpdateOUI:         false,
+			OUIUpdateDays:         30,
 		}, nil
 	}
 	if err != nil {
 		return DeviceSettings{}, fmt.Errorf("get device_settings: %w", err)
+	}
+	cfg.AutoUpdateOUI = autoOUI != 0
+	if cfg.OUIUpdateDays < 1 {
+		cfg.OUIUpdateDays = 30
 	}
 	cfg.UpdatedAt = parseTime(updatedAt)
 	return cfg, nil
@@ -95,17 +103,26 @@ func (s *Store) SaveDeviceSettings(ctx context.Context, cfg DeviceSettings) (Dev
 	if cfg.TrafficPollSec > 10 {
 		cfg.TrafficPollSec = 10
 	}
+	if cfg.OUIUpdateDays < 1 {
+		cfg.OUIUpdateDays = 30
+	}
+	if cfg.OUIUpdateDays > 365 {
+		cfg.OUIUpdateDays = 365
+	}
 	now := time.Now().UTC()
 	_, err := s.db.ExecContext(ctx, `
-INSERT INTO device_settings (id, sync_interval_sec, archive_after_days, archive_randomized_days, traffic_poll_sec, updated_at)
-VALUES (1, ?, ?, ?, ?, ?)
+INSERT INTO device_settings (id, sync_interval_sec, archive_after_days, archive_randomized_days, traffic_poll_sec, auto_update_oui, oui_update_days, updated_at)
+VALUES (1, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
 	sync_interval_sec = excluded.sync_interval_sec,
 	archive_after_days = excluded.archive_after_days,
 	archive_randomized_days = excluded.archive_randomized_days,
 	traffic_poll_sec = excluded.traffic_poll_sec,
+	auto_update_oui = excluded.auto_update_oui,
+	oui_update_days = excluded.oui_update_days,
 	updated_at = excluded.updated_at`,
-		cfg.SyncIntervalSec, cfg.ArchiveAfterDays, cfg.ArchiveRandomizedDays, cfg.TrafficPollSec, formatTime(now),
+		cfg.SyncIntervalSec, cfg.ArchiveAfterDays, cfg.ArchiveRandomizedDays, cfg.TrafficPollSec,
+		boolToInt(cfg.AutoUpdateOUI), cfg.OUIUpdateDays, formatTime(now),
 	)
 	if err != nil {
 		return DeviceSettings{}, fmt.Errorf("save device_settings: %w", err)
@@ -211,12 +228,20 @@ INSERT INTO device_interfaces (
 			connType = existingConn
 		}
 		nodeID := obs.NodeID
-		if nodeID == "" {
-			nodeID = existingNode
-		}
 		ifName := obs.InterfaceName
-		if ifName == "" {
+		// Never let a low-confidence L3 ARP/NDP fallback (e.g., gateway br-lan.38) clobber
+		// a previously known L2 physical switch port or Wi-Fi AP attachment when a device
+		// temporarily ages out of the AP's bridge FDB or goes idle/offline.
+		if obs.AttachmentFromL3 && existingNode != "" && existingIf != "" && !isLogicalBridgeIf(existingIf) {
+			nodeID = existingNode
 			ifName = existingIf
+		} else {
+			if nodeID == "" {
+				nodeID = existingNode
+			}
+			if ifName == "" {
+				ifName = existingIf
+			}
 		}
 		vlanID := obs.VLANID
 		vlanName := obs.VLANName
@@ -1219,6 +1244,11 @@ func primaryVLAN(d Device) int {
 		}
 	}
 	return 0
+}
+
+func isLogicalBridgeIf(name string) bool {
+	low := strings.ToLower(strings.TrimSpace(name))
+	return low == "" || strings.HasPrefix(low, "br-") || strings.HasPrefix(low, "vlan")
 }
 
 func primarySortKey(d Device, field string) string {
