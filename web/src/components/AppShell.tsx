@@ -43,6 +43,8 @@ import LoginOutlinedIcon from '@mui/icons-material/LoginOutlined';
 import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
 import FullscreenOutlinedIcon from '@mui/icons-material/FullscreenOutlined';
 import FullscreenExitOutlinedIcon from '@mui/icons-material/FullscreenExitOutlined';
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -50,6 +52,8 @@ import { useThemeMode } from '../theme/theme';
 import { BrandLogo } from './BrandLogo';
 
 const DRAWER_WIDTH = 248;
+const DRAWER_COLLAPSED_WIDTH = 72;
+const SIDEBAR_STORAGE_KEY = 'wrtpulse_sidebar_collapsed';
 
 interface NavItem {
   label: string;
@@ -77,7 +81,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isDesktop = useMediaQuery(theme.breakpoints.up('lg'));
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
   const [firingAlerts, setFiringAlerts] = useState(0);
+
+  const toggleCollapsed = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const effectiveCollapsed = isDesktop && collapsed;
+  const activeDrawerWidth = effectiveCollapsed ? DRAWER_COLLAPSED_WIDTH : DRAWER_WIDTH;
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -219,15 +245,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   })();
 
   const drawerContent = (
-    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <Toolbar sx={{ px: 2 }}>
-        <BrandLogo size={32} />
+    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', overflowX: 'hidden' }}>
+      <Toolbar
+        sx={{
+          px: effectiveCollapsed ? 1 : 2,
+          justifyContent: effectiveCollapsed ? 'center' : 'space-between',
+          gap: 0.5,
+        }}
+      >
+        <BrandLogo size={30} showWordmark={!effectiveCollapsed} />
+        {isDesktop && !effectiveCollapsed && (
+          <Tooltip title="Collapse sidebar to icons">
+            <IconButton size="small" onClick={toggleCollapsed} aria-label="Collapse sidebar">
+              <ChevronLeftIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        )}
       </Toolbar>
       <Divider />
-      <List sx={{ px: 1.5, py: 1.5, flexGrow: 1 }}>
+      <List sx={{ px: effectiveCollapsed ? 1 : 1.5, py: 1.5, flexGrow: 1 }}>
         {NAV_ITEMS.map((item) => {
           const active = location.pathname === item.path;
-          return (
+          const btn = (
             <ListItemButton
               key={item.path}
               selected={active}
@@ -236,9 +275,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 borderRadius: 999,
                 mb: 0.5,
                 minHeight: 44,
+                justifyContent: effectiveCollapsed ? 'center' : 'flex-start',
+                px: effectiveCollapsed ? 1 : 2,
               }}
             >
-              <ListItemIcon sx={{ minWidth: 40, color: active ? 'primary.main' : 'text.secondary' }}>
+              <ListItemIcon
+                sx={{
+                  minWidth: effectiveCollapsed ? 0 : 40,
+                  justifyContent: 'center',
+                  color: active ? 'primary.main' : 'text.secondary',
+                }}
+              >
                 {item.path === '/alerts' && firingAlerts > 0 ? (
                   <Badge badgeContent={firingAlerts} color="error" max={99}>
                     {item.icon}
@@ -247,15 +294,36 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   item.icon
                 )}
               </ListItemIcon>
-              <ListItemText
-                primary={item.label}
-                primaryTypographyProps={{ fontWeight: active ? 600 : 400, fontSize: 14 }}
-              />
+              {!effectiveCollapsed && (
+                <ListItemText
+                  primary={item.label}
+                  primaryTypographyProps={{ fontWeight: active ? 600 : 400, fontSize: 14 }}
+                />
+              )}
             </ListItemButton>
+          );
+          return effectiveCollapsed ? (
+            <Tooltip key={item.path} title={item.label} placement="right">
+              {btn}
+            </Tooltip>
+          ) : (
+            btn
           );
         })}
       </List>
-      {auth && (
+      {isDesktop && effectiveCollapsed && (
+        <>
+          <Divider />
+          <Box sx={{ display: 'flex', justifyContent: 'center', py: 1 }}>
+            <Tooltip title="Expand sidebar" placement="right">
+              <IconButton size="small" onClick={toggleCollapsed} aria-label="Expand sidebar">
+                <ChevronRightIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          </Box>
+        </>
+      )}
+      {auth && !effectiveCollapsed && (
         <>
           <Divider />
           <Box sx={{ px: 2, py: 1.5 }}>
@@ -293,8 +361,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           bgcolor: 'background.paper',
           borderBottom: 1,
           borderColor: 'divider',
-          width: isDesktop ? `calc(100% - ${DRAWER_WIDTH}px)` : '100%',
-          ml: isDesktop ? `${DRAWER_WIDTH}px` : 0,
+          width: isDesktop ? `calc(100% - ${activeDrawerWidth}px)` : '100%',
+          ml: isDesktop ? `${activeDrawerWidth}px` : 0,
+          transition: 'width 180ms ease, margin-left 180ms ease',
         }}
       >
         <Toolbar>
@@ -355,13 +424,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <Drawer
           variant="permanent"
           sx={{
-            width: DRAWER_WIDTH,
+            width: activeDrawerWidth,
             flexShrink: 0,
+            transition: 'width 180ms ease',
             '& .MuiDrawer-paper': {
-              width: DRAWER_WIDTH,
+              width: activeDrawerWidth,
               boxSizing: 'border-box',
               borderRight: 1,
               borderColor: 'divider',
+              transition: 'width 180ms ease',
+              overflowX: 'hidden',
             },
           }}
         >
