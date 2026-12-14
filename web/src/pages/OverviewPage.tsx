@@ -46,6 +46,7 @@ import { api, EnvironmentChange, EnvironmentSnapshot, OverviewMetrics, SyslogSum
 import { useAuth } from '../context/AuthContext';
 import { buildVLANColorMap } from '../components/vlanColors';
 import { TimeSeriesChart } from '../components/TimeSeriesChart';
+import { NodeMetricsDrawer } from '../components/NodeMetricsDrawer';
 
 function formatBps(bps: number): string {
   if (!Number.isFinite(bps) || bps <= 0) return '0 bps';
@@ -105,6 +106,7 @@ export function OverviewPage() {
   const [range, setRange] = useState('12h');
   const [zoomWindow, setZoomWindow] = useState<{ start: number; end: number } | null>(null);
   const [syncedHoverMs, setSyncedHoverMs] = useState<number | null>(null);
+  const [selectedNodeID, setSelectedNodeID] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -364,6 +366,120 @@ export function OverviewPage() {
           </Card>
         ))}
       </Box>
+
+      {/* Compact Single-Line Node Health Strip */}
+      {metrics && (metrics.node_health?.length ?? 0) > 0 && (
+        <Card variant="outlined">
+          <CardContent sx={{ py: 1.25, '&:last-child': { pb: 1.25 } }}>
+            <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 0.75 }}>
+              <Typography variant="subtitle1" fontWeight={600}>
+                Node Health
+              </Typography>
+              <Button size="small" onClick={() => navigate('/nodes')}>
+                Manage Nodes
+              </Button>
+            </Stack>
+            <TableContainer>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Node</TableCell>
+                    <TableCell align="right">Load (1/5/15m)</TableCell>
+                    <TableCell align="right">CPU</TableCell>
+                    <TableCell align="right">RAM</TableCell>
+                    <TableCell align="right">Temp</TableCell>
+                    <TableCell align="right">Clients</TableCell>
+                    <TableCell align="right">Uptime</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {(metrics.node_health ?? []).map((n) => {
+                    const isOnline = n.status === 'online';
+                    const loadColor =
+                      n.load_1m >= 4 ? 'error.main' : n.load_1m >= 2 ? 'warning.main' : 'text.primary';
+                    const cpuColor =
+                      n.cpu_pct >= 90 ? 'error.main' : n.cpu_pct >= 75 ? 'warning.main' : 'text.primary';
+                    const memColor =
+                      n.mem_used_pct >= 90 ? 'error.main' : n.mem_used_pct >= 80 ? 'warning.main' : 'text.primary';
+                    return (
+                      <TableRow
+                        key={n.node_id}
+                        hover
+                        onClick={() => setSelectedNodeID(n.node_id)}
+                        sx={{ cursor: 'pointer', '& td': { py: 0.65, whiteSpace: 'nowrap' } }}
+                      >
+                        <TableCell>
+                          <Stack direction="row" spacing={0.75} alignItems="center">
+                            <Box
+                              sx={{
+                                width: 8,
+                                height: 8,
+                                borderRadius: '50%',
+                                bgcolor: isOnline ? 'success.main' : 'error.main',
+                                flexShrink: 0,
+                              }}
+                            />
+                            <Typography variant="body2" fontWeight={600}>
+                              {n.display_name}
+                            </Typography>
+                            {n.role && (
+                              <Chip
+                                size="small"
+                                variant="outlined"
+                                color={n.role === 'gateway' ? 'primary' : 'default'}
+                                label={n.role}
+                                sx={{ height: 18, fontSize: 10 }}
+                              />
+                            )}
+                          </Stack>
+                        </TableCell>
+                        <TableCell align="right">
+                          <Typography variant="body2" fontFamily="monospace" sx={{ color: n.has_metrics ? loadColor : 'text.secondary' }}>
+                            {n.has_metrics ? `${n.load_1m.toFixed(2)} / ${n.load_5m.toFixed(2)} / ${n.load_15m.toFixed(2)}` : '—'}
+                          </Typography>
+                        </TableCell>
+                        <TableCell align="right">
+                          <Typography variant="body2" fontFamily="monospace" sx={{ color: n.has_metrics ? cpuColor : 'text.secondary' }}>
+                            {n.has_metrics ? `${n.cpu_pct.toFixed(0)}%` : '—'}
+                          </Typography>
+                        </TableCell>
+                        <TableCell align="right">
+                          <Tooltip
+                            title={
+                              n.has_metrics && n.mem_total_bytes > 0
+                                ? `${formatBytes(n.mem_used_bytes)} / ${formatBytes(n.mem_total_bytes)}`
+                                : ''
+                            }
+                          >
+                            <Typography variant="body2" fontFamily="monospace" sx={{ color: n.has_metrics ? memColor : 'text.secondary' }}>
+                              {n.has_metrics && n.mem_total_bytes > 0 ? `${n.mem_used_pct.toFixed(0)}%` : '—'}
+                            </Typography>
+                          </Tooltip>
+                        </TableCell>
+                        <TableCell align="right">
+                          <Typography variant="body2" fontFamily="monospace" color="text.secondary">
+                            {n.has_metrics && n.temp_c && n.temp_c > 0 ? `${n.temp_c.toFixed(1)}°C` : '—'}
+                          </Typography>
+                        </TableCell>
+                        <TableCell align="right">
+                          <Typography variant="body2" color="text.secondary">
+                            {n.has_metrics ? `${n.clients_wifi}W / ${n.clients_wired}E` : '—'}
+                          </Typography>
+                        </TableCell>
+                        <TableCell align="right">
+                          <Typography variant="body2" color="text.secondary">
+                            {n.has_metrics ? formatUptime(n.uptime_sec) : '—'}
+                          </Typography>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </CardContent>
+        </Card>
+      )}
 
       {/* UNIFIED SYNCED WAN THROUGHPUT & LATENCY PANEL */}
       {metrics && (env?.nodes.length ?? 0) > 0 && (
@@ -1047,6 +1163,7 @@ export function OverviewPage() {
           </CardContent>
         </Card>
       )}
+      <NodeMetricsDrawer nodeId={selectedNodeID} onClose={() => setSelectedNodeID(null)} />
     </Stack>
   );
 }

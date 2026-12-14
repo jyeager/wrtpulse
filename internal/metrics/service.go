@@ -61,6 +61,28 @@ type ClientCountPoint struct {
 	Total int       `json:"total"`
 }
 
+// NodeHealthSummary is a compact single-line health snapshot for one OpenWRT node on the Overview dashboard.
+type NodeHealthSummary struct {
+	NodeID        string    `json:"node_id"`
+	DisplayName   string    `json:"display_name"`
+	Host          string    `json:"host"`
+	Role          string    `json:"role"`
+	Status        string    `json:"status"`
+	Load1m        float64   `json:"load_1m"`
+	Load5m        float64   `json:"load_5m"`
+	Load15m       float64   `json:"load_15m"`
+	CPUPct        float64   `json:"cpu_pct"`
+	MemUsedPct    float64   `json:"mem_used_pct"`
+	MemUsedBytes  uint64    `json:"mem_used_bytes"`
+	MemTotalBytes uint64    `json:"mem_total_bytes"`
+	UptimeSec     int64     `json:"uptime_sec"`
+	TempC         float64   `json:"temp_c,omitempty"`
+	ClientsWiFi   int       `json:"clients_wifi"`
+	ClientsWired  int       `json:"clients_wired"`
+	HasMetrics    bool      `json:"has_metrics"`
+	UpdatedAt     time.Time `json:"updated_at,omitempty"`
+}
+
 // OverviewMetrics is returned by GET /api/v1/metrics/overview.
 type OverviewMetrics struct {
 	Range            string                    `json:"range"`
@@ -83,6 +105,7 @@ type OverviewMetrics struct {
 	OnlineWiFi         int                       `json:"online_wifi"`
 	OnlineWired        int                       `json:"online_wired"`
 	ClientSeries       []ClientCountPoint        `json:"client_series"`
+	NodeHealth         []NodeHealthSummary       `json:"node_health"`
 	TopInboundDevices  []store.TopDeviceUsage    `json:"top_inbound_devices"`
 	TopOutboundDevices []store.TopDeviceUsage    `json:"top_outbound_devices"`
 }
@@ -598,7 +621,11 @@ func (svc *Service) GetOverviewMetrics(ctx context.Context, rangeStr string) (Ov
 	}
 	healthPts, _ := svc.store.QueryNodeHealth(ctx, "", tier, since)
 	clientByTS := map[string]*ClientCountPoint{}
+	latestHealthByNode := map[string]store.NodeHealthPoint{}
 	for _, h := range healthPts {
+		if prev, ok := latestHealthByNode[h.NodeID]; !ok || h.BucketTS.After(prev.BucketTS) {
+			latestHealthByNode[h.NodeID] = h
+		}
 		tsKey := h.BucketTS.Truncate(30 * time.Second).Format(time.RFC3339)
 		cp, ok := clientByTS[tsKey]
 		if !ok {
@@ -614,6 +641,47 @@ func (svc *Service) GetOverviewMetrics(ctx context.Context, rangeStr string) (Ov
 		clientSeries = append(clientSeries, *cp)
 	}
 	sort.Slice(clientSeries, func(i, j int) bool { return clientSeries[i].TS.Before(clientSeries[j].TS) })
+
+	nodeHealth := make([]NodeHealthSummary, 0, len(env.Nodes))
+	for _, n := range env.Nodes {
+		role := n.RoleOverride
+		if role == "" && n.Facts != nil {
+			role = n.Facts.InferredRole
+		}
+		sum := NodeHealthSummary{
+			NodeID:      n.ID,
+			DisplayName: n.DisplayName,
+			Host:        n.Host,
+			Role:        role,
+			Status:      n.Status,
+		}
+		if h, ok := latestHealthByNode[n.ID]; ok {
+			sum.HasMetrics = true
+			sum.Load1m = h.Load1m
+			sum.Load5m = h.Load5m
+			sum.Load15m = h.Load15m
+			sum.CPUPct = h.CPUPct
+			sum.MemUsedBytes = h.MemUsedBytes
+			sum.MemTotalBytes = h.MemTotalBytes
+			if h.MemTotalBytes > 0 {
+				sum.MemUsedPct = float64(h.MemUsedBytes) / float64(h.MemTotalBytes) * 100
+			}
+			sum.UptimeSec = h.UptimeSec
+			sum.TempC = h.TempC
+			sum.ClientsWiFi = h.ClientsWiFi
+			sum.ClientsWired = h.ClientsWired
+			sum.UpdatedAt = h.BucketTS
+		}
+		nodeHealth = append(nodeHealth, sum)
+	}
+	sort.Slice(nodeHealth, func(i, j int) bool {
+		gi := strings.EqualFold(nodeHealth[i].Role, "gateway")
+		gj := strings.EqualFold(nodeHealth[j].Role, "gateway")
+		if gi != gj {
+			return gi
+		}
+		return strings.ToLower(nodeHealth[i].DisplayName) < strings.ToLower(nodeHealth[j].DisplayName)
+	})
 
 	topInbound, _ := svc.store.QueryTopDeviceUsage(ctx, tier, since, "inbound", 8)
 	if topInbound == nil {
@@ -645,6 +713,7 @@ func (svc *Service) GetOverviewMetrics(ctx context.Context, rangeStr string) (Ov
 		OnlineWiFi:         onlineWiFi,
 		OnlineWired:        onlineWired,
 		ClientSeries:       clientSeries,
+		NodeHealth:         nodeHealth,
 		TopInboundDevices:  topInbound,
 		TopOutboundDevices: topOutbound,
 	}, nil

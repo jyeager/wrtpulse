@@ -819,6 +819,27 @@ export interface ClientCountPoint {
   total: number;
 }
 
+export interface NodeHealthSummary {
+  node_id: string;
+  display_name: string;
+  host: string;
+  role: string;
+  status: string;
+  load_1m: number;
+  load_5m: number;
+  load_15m: number;
+  cpu_pct: number;
+  mem_used_pct: number;
+  mem_used_bytes: number;
+  mem_total_bytes: number;
+  uptime_sec: number;
+  temp_c?: number;
+  clients_wifi: number;
+  clients_wired: number;
+  has_metrics: boolean;
+  updated_at?: string;
+}
+
 export interface TopDeviceUsage {
   device_id: string;
   display_name: string;
@@ -855,6 +876,7 @@ export interface OverviewMetrics {
   online_wifi: number;
   online_wired: number;
   client_series: ClientCountPoint[];
+  node_health?: NodeHealthSummary[];
   top_inbound_devices?: TopDeviceUsage[];
   top_outbound_devices?: TopDeviceUsage[];
 }
