@@ -204,14 +204,9 @@ func (s *Store) DeleteAlertChannel(ctx context.Context, id string) error {
 }
 
 // EnsureBuiltinAlertRules seeds curated starter alert rules in a disabled state (PRD 0004).
+// Uses INSERT OR IGNORE by stable builtin ID so newly added builtin rules appear cleanly on upgrade
+// without modifying or duplicating existing rules.
 func (s *Store) EnsureBuiltinAlertRules(ctx context.Context) error {
-	var count int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM alert_rules WHERE is_builtin = 1`).Scan(&count); err != nil {
-		return err
-	}
-	if count > 0 {
-		return nil
-	}
 
 	builtins := []AlertRule{
 		{
@@ -245,6 +240,18 @@ func (s *Store) EnsureBuiltinAlertRules(ctx context.Context) error {
 			Category:       "node",
 			Severity:       "critical",
 			Condition:      map[string]any{"trigger": "node_offline"},
+			CooldownSec:    900,
+			NotifyRecovery: true,
+			Enabled:        false,
+			IsBuiltin:      true,
+		},
+		{
+			ID:             "builtin-node-high-utilization",
+			Name:           "OpenWRT Node High Utilization",
+			Description:    "Fires when an OpenWRT node exceeds CPU (85%), RAM (85%), or 1-minute load average (3.0) thresholds.",
+			Category:       "node",
+			Severity:       "warning",
+			Condition:      map[string]any{"trigger": "node_high_utilization", "max_cpu_pct": 85, "max_mem_pct": 85, "max_load_1m": 3.0},
 			CooldownSec:    900,
 			NotifyRecovery: true,
 			Enabled:        false,

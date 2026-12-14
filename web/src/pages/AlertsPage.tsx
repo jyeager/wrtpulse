@@ -95,6 +95,9 @@ export function AlertsPage() {
   const [rThreshold, setRThreshold] = useState(1);
   const [rWindowMin, setRWindowMin] = useState(5);
   const [rTrigger, setRTrigger] = useState('wan_down');
+  const [rMaxCpuPct, setRMaxCpuPct] = useState(85);
+  const [rMaxMemPct, setRMaxMemPct] = useState(85);
+  const [rMaxLoad1m, setRMaxLoad1m] = useState(3.0);
   const [preview, setPreview] = useState<RulePreviewResult | null>(null);
   const [savingRule, setSavingRule] = useState(false);
 
@@ -199,7 +202,16 @@ export function AlertsPage() {
       setRSevMax(r.condition?.severity_max !== undefined ? String(r.condition.severity_max) : '');
       setRThreshold(typeof r.condition?.threshold_count === 'number' ? r.condition.threshold_count : 1);
       setRWindowMin(typeof r.condition?.window_min === 'number' ? r.condition.window_min : 5);
-      setRTrigger(typeof r.condition?.trigger === 'string' ? r.condition.trigger : 'wan_down');
+      setRTrigger(
+        typeof r.condition?.trigger === 'string'
+          ? r.condition.trigger
+          : r.category === 'node'
+            ? 'node_offline'
+            : 'wan_down',
+      );
+      setRMaxCpuPct(typeof r.condition?.max_cpu_pct === 'number' ? r.condition.max_cpu_pct : 85);
+      setRMaxMemPct(typeof r.condition?.max_mem_pct === 'number' ? r.condition.max_mem_pct : 85);
+      setRMaxLoad1m(typeof r.condition?.max_load_1m === 'number' ? r.condition.max_load_1m : 3.0);
     } else {
       setEditingRule(null);
       setRName('');
@@ -216,6 +228,9 @@ export function AlertsPage() {
       setRThreshold(1);
       setRWindowMin(5);
       setRTrigger('wan_down');
+      setRMaxCpuPct(85);
+      setRMaxMemPct(85);
+      setRMaxLoad1m(3.0);
     }
     setRuleOpen(true);
   };
@@ -237,7 +252,17 @@ export function AlertsPage() {
       return cond;
     }
     if (rCategory === 'wan') return { trigger: rTrigger === 'wan_degraded' ? 'wan_degraded' : 'wan_down', max_rtt_ms: 120, max_loss_pct: 5 };
-    if (rCategory === 'node') return { trigger: 'node_offline' };
+    if (rCategory === 'node') {
+      if (rTrigger === 'node_high_utilization') {
+        return {
+          trigger: 'node_high_utilization',
+          max_cpu_pct: rMaxCpuPct,
+          max_mem_pct: rMaxMemPct,
+          max_load_1m: rMaxLoad1m,
+        };
+      }
+      return { trigger: 'node_offline' };
+    }
     if (rCategory === 'dhcp') return { trigger: 'rogue_dhcp' };
     return { trigger: 'new_device' };
   };
@@ -876,7 +901,15 @@ export function AlertsPage() {
                 <Select
                   label="Category"
                   value={rCategory}
-                  onChange={(e) => setRCategory(e.target.value as 'syslog' | 'wan' | 'node' | 'dhcp' | 'device')}
+                  onChange={(e) => {
+                    const next = e.target.value as 'syslog' | 'wan' | 'node' | 'dhcp' | 'device';
+                    setRCategory(next);
+                    if (next === 'node' && rTrigger !== 'node_offline' && rTrigger !== 'node_high_utilization') {
+                      setRTrigger('node_offline');
+                    } else if (next === 'wan' && rTrigger !== 'wan_down' && rTrigger !== 'wan_degraded') {
+                      setRTrigger('wan_down');
+                    }
+                  }}
                 >
                   <MenuItem value="syslog">Syslog Query</MenuItem>
                   <MenuItem value="wan">WAN &amp; Latency</MenuItem>
@@ -954,6 +987,53 @@ export function AlertsPage() {
                   <MenuItem value="wan_degraded">WAN High Latency (&gt;120ms) or Loss (&gt;5%)</MenuItem>
                 </Select>
               </FormControl>
+            )}
+
+            {rCategory === 'node' && (
+              <>
+                <FormControl size="small" fullWidth>
+                  <InputLabel>Node Trigger</InputLabel>
+                  <Select
+                    label="Node Trigger"
+                    value={rTrigger === 'node_high_utilization' ? 'node_high_utilization' : 'node_offline'}
+                    onChange={(e) => setRTrigger(e.target.value)}
+                  >
+                    <MenuItem value="node_offline">Node Unreachable / Offline</MenuItem>
+                    <MenuItem value="node_high_utilization">Node High Utilization (CPU, RAM, or Load)</MenuItem>
+                  </Select>
+                </FormControl>
+                {rTrigger === 'node_high_utilization' && (
+                  <Stack direction="row" spacing={1.5}>
+                    <TextField
+                      size="small"
+                      type="number"
+                      fullWidth
+                      label="Max CPU (%)"
+                      value={rMaxCpuPct}
+                      onChange={(e) => setRMaxCpuPct(Math.max(1, Math.min(100, Number(e.target.value))))}
+                      inputProps={{ min: 1, max: 100, step: 1 }}
+                    />
+                    <TextField
+                      size="small"
+                      type="number"
+                      fullWidth
+                      label="Max RAM (%)"
+                      value={rMaxMemPct}
+                      onChange={(e) => setRMaxMemPct(Math.max(1, Math.min(100, Number(e.target.value))))}
+                      inputProps={{ min: 1, max: 100, step: 1 }}
+                    />
+                    <TextField
+                      size="small"
+                      type="number"
+                      fullWidth
+                      label="Max 1m Load"
+                      value={rMaxLoad1m}
+                      onChange={(e) => setRMaxLoad1m(Math.max(0.1, Number(e.target.value)))}
+                      inputProps={{ min: 0.1, step: 0.1 }}
+                    />
+                  </Stack>
+                )}
+              </>
             )}
 
             <Stack direction="row" spacing={1.5} alignItems="center">

@@ -247,13 +247,76 @@ func (e *Engine) evaluateUnifiedRules(ctx context.Context) {
 			}
 
 		case "node":
-			if trigger == "node_offline" {
+			switch trigger {
+			case "node_offline":
 				for _, n := range env.Nodes {
 					scope := "node:" + n.ID
 					if n.Status == "error" {
 						e.FireOrUpdate(ctx, rule, scope, fmt.Sprintf("%s Unreachable", n.DisplayName), n.LastError, n.DisplayName, map[string]any{"node_id": n.ID}, now)
 					} else if n.Status == "connected" {
 						e.ResolveIfActive(ctx, rule, scope, fmt.Sprintf("%s Back Online", n.DisplayName), "OpenWRT node is reachable again.", n.DisplayName, now)
+					}
+				}
+			case "node_high_utilization":
+				maxCPU := floatFromMap(rule.Condition, "max_cpu_pct", 85)
+				maxMem := floatFromMap(rule.Condition, "max_mem_pct", 85)
+				maxLoad := floatFromMap(rule.Condition, "max_load_1m", 3.0)
+				healthPts, hErr := e.store.QueryNodeHealth(ctx, "", "raw", now.Add(-15*time.Minute))
+				if hErr != nil {
+					continue
+				}
+				latestByNode := make(map[string]store.NodeHealthPoint)
+				for _, pt := range healthPts {
+					if prev, ok := latestByNode[pt.NodeID]; !ok || pt.BucketTS.After(prev.BucketTS) {
+						latestByNode[pt.NodeID] = pt
+					}
+				}
+				for _, n := range env.Nodes {
+					h, ok := latestByNode[n.ID]
+					if !ok {
+						continue
+					}
+					memPct := 0.0
+					if h.MemTotalBytes > 0 {
+						memPct = float64(h.MemUsedBytes) / float64(h.MemTotalBytes) * 100
+					}
+					var reasons []string
+					if maxCPU > 0 && h.CPUPct >= maxCPU {
+						reasons = append(reasons, fmt.Sprintf("CPU %.0f%% (limit %.0f%%)", h.CPUPct, maxCPU))
+					}
+					if maxMem > 0 && h.MemTotalBytes > 0 && memPct >= maxMem {
+						reasons = append(reasons, fmt.Sprintf("RAM %.0f%% (limit %.0f%%)", memPct, maxMem))
+					}
+					if maxLoad > 0 && h.Load1m >= maxLoad {
+						reasons = append(reasons, fmt.Sprintf("Load 1m %.2f (limit %.1f)", h.Load1m, maxLoad))
+					}
+					scope := "node_util:" + n.ID
+					if len(reasons) > 0 {
+						e.FireOrUpdate(
+							ctx,
+							rule,
+							scope,
+							fmt.Sprintf("%s High Utilization", n.DisplayName),
+							strings.Join(reasons, ", "),
+							n.DisplayName,
+							map[string]any{
+								"node_id":      n.ID,
+								"cpu_pct":      h.CPUPct,
+								"mem_used_pct": memPct,
+								"load_1m":      h.Load1m,
+							},
+							now,
+						)
+					} else {
+						e.ResolveIfActive(
+							ctx,
+							rule,
+							scope,
+							fmt.Sprintf("%s Utilization Normal", n.DisplayName),
+							fmt.Sprintf("CPU %.0f%%, RAM %.0f%%, Load 1m %.2f returned within thresholds.", h.CPUPct, memPct, h.Load1m),
+							n.DisplayName,
+							now,
+						)
 					}
 				}
 			}

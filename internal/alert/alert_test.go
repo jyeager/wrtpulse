@@ -122,3 +122,118 @@ func TestQuietHoursAndAlertCooldownRecoveryStateMachine(t *testing.T) {
 		t.Fatalf("already-resolved alert should not resolve twice")
 	}
 }
+
+func TestNodeHighUtilizationAlertRule(t *testing.T) {
+	ctx := context.Background()
+	c, _ := crypto.NewFromKey(make([]byte, 32))
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "node_util_test.db"), c)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	if err := st.EnsureBuiltinAlertRules(ctx); err != nil {
+		t.Fatalf("EnsureBuiltinAlertRules: %v", err)
+	}
+	// Calling again should be idempotent
+	if err := st.EnsureBuiltinAlertRules(ctx); err != nil {
+		t.Fatalf("EnsureBuiltinAlertRules (2nd): %v", err)
+	}
+
+	rules, err := st.ListAlertRules(ctx)
+	if err != nil {
+		t.Fatalf("ListAlertRules: %v", err)
+	}
+	var utilRule *store.AlertRule
+	for i := range rules {
+		if rules[i].ID == "builtin-node-high-utilization" {
+			utilRule = &rules[i]
+			break
+		}
+	}
+	if utilRule == nil {
+		t.Fatalf("expected builtin-node-high-utilization rule to be seeded")
+	}
+	if utilRule.Enabled {
+		t.Fatalf("expected builtin-node-high-utilization to start disabled")
+	}
+
+	// Enable the rule
+	utilRule.Enabled = true
+	if _, err := st.UpdateAlertRule(ctx, utilRule.ID, *utilRule); err != nil {
+		t.Fatalf("enable rule: %v", err)
+	}
+
+	// Create a test node (RFC 5737 IP)
+	node, err := st.CreateNode(ctx, store.NodeInput{
+		DisplayName: "ap-office",
+		Host:        "192.0.2.10",
+		Transport:   store.TransportSSH,
+		Username:    "root",
+	})
+	if err != nil {
+		t.Fatalf("CreateNode: %v", err)
+	}
+
+	now := time.Now().UTC()
+	// Insert high utilization sample (CPU 92%, Mem 70%, Load 3.5)
+	if err := st.InsertNodeHealth(ctx, store.NodeHealthPoint{
+		NodeID:        node.ID,
+		Tier:          "raw",
+		BucketTS:      now.Add(-30 * time.Second),
+		CPUPct:        92,
+		MemUsedBytes:  70_000_000,
+		MemTotalBytes: 100_000_000,
+		Load1m:        3.5,
+		Load5m:        2.1,
+		Load15m:       1.4,
+	}); err != nil {
+		t.Fatalf("InsertNodeHealth (high): %v", err)
+	}
+
+	eng := NewEngine(st, nil, nil)
+	eng.evaluateUnifiedRules(ctx)
+
+	events, err := st.ListAlertEvents(ctx, "firing", "", "", 10)
+	if err != nil {
+		t.Fatalf("ListAlertEvents (firing): %v", err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("expected 1 firing alert event, got %d", len(events))
+	}
+	if events[0].RuleID != "builtin-node-high-utilization" || !strings.Contains(events[0].Title, "ap-office") {
+		t.Fatalf("unexpected alert event: %+v", events[0])
+	}
+	if !strings.Contains(events[0].Summary, "CPU 92%") || !strings.Contains(events[0].Summary, "Load 1m 3.50") {
+		t.Fatalf("expected CPU and Load breaches in summary, got: %s", events[0].Summary)
+	}
+
+	// Insert normal utilization sample -> should auto-resolve
+	if err := st.InsertNodeHealth(ctx, store.NodeHealthPoint{
+		NodeID:        node.ID,
+		Tier:          "raw",
+		BucketTS:      now,
+		CPUPct:        25,
+		MemUsedBytes:  40_000_000,
+		MemTotalBytes: 100_000_000,
+		Load1m:        0.45,
+		Load5m:        0.50,
+		Load15m:       0.55,
+	}); err != nil {
+		t.Fatalf("InsertNodeHealth (normal): %v", err)
+	}
+
+	eng.evaluateUnifiedRules(ctx)
+
+	firing, err := st.ListAlertEvents(ctx, "firing", "", "", 10)
+	if err != nil {
+		t.Fatalf("ListAlertEvents (after recovery): %v", err)
+	}
+	if len(firing) != 0 {
+		t.Fatalf("expected 0 firing events after recovery, got %d", len(firing))
+	}
+	resolved, err := st.ListAlertEvents(ctx, "resolved", "", "", 10)
+	if err != nil || len(resolved) != 1 {
+		t.Fatalf("expected 1 resolved event after recovery, got %d err=%v", len(resolved), err)
+	}
+}
