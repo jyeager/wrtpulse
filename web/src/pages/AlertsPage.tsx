@@ -98,6 +98,7 @@ export function AlertsPage() {
   const [rMaxCpuPct, setRMaxCpuPct] = useState(85);
   const [rMaxMemPct, setRMaxMemPct] = useState(85);
   const [rMaxLoad1m, setRMaxLoad1m] = useState(3.0);
+  const [rConsecutiveChecks, setRConsecutiveChecks] = useState(3);
   const [preview, setPreview] = useState<RulePreviewResult | null>(null);
   const [savingRule, setSavingRule] = useState(false);
 
@@ -212,6 +213,7 @@ export function AlertsPage() {
       setRMaxCpuPct(typeof r.condition?.max_cpu_pct === 'number' ? r.condition.max_cpu_pct : 85);
       setRMaxMemPct(typeof r.condition?.max_mem_pct === 'number' ? r.condition.max_mem_pct : 85);
       setRMaxLoad1m(typeof r.condition?.max_load_1m === 'number' ? r.condition.max_load_1m : 3.0);
+      setRConsecutiveChecks(typeof r.condition?.consecutive_checks === 'number' ? r.condition.consecutive_checks : 3);
     } else {
       setEditingRule(null);
       setRName('');
@@ -231,6 +233,7 @@ export function AlertsPage() {
       setRMaxCpuPct(85);
       setRMaxMemPct(85);
       setRMaxLoad1m(3.0);
+      setRConsecutiveChecks(3);
     }
     setRuleOpen(true);
   };
@@ -251,7 +254,17 @@ export function AlertsPage() {
       if (rSevMax !== '') cond.severity_max = Number(rSevMax);
       return cond;
     }
-    if (rCategory === 'wan') return { trigger: rTrigger === 'wan_degraded' ? 'wan_degraded' : 'wan_down', max_rtt_ms: 120, max_loss_pct: 5 };
+    if (rCategory === 'wan') {
+      if (rTrigger === 'wan_degraded') {
+        return {
+          trigger: 'wan_degraded',
+          max_rtt_ms: 120,
+          max_loss_pct: 5,
+          consecutive_checks: rConsecutiveChecks,
+        };
+      }
+      return { trigger: 'wan_down', consecutive_checks: rConsecutiveChecks };
+    }
     if (rCategory === 'node') {
       if (rTrigger === 'node_high_utilization') {
         return {
@@ -980,13 +993,25 @@ export function AlertsPage() {
             )}
 
             {rCategory === 'wan' && (
-              <FormControl size="small" fullWidth>
-                <InputLabel>WAN Trigger</InputLabel>
-                <Select label="WAN Trigger" value={rTrigger} onChange={(e) => setRTrigger(e.target.value)}>
-                  <MenuItem value="wan_down">WAN Down / All Probes Unreachable</MenuItem>
-                  <MenuItem value="wan_degraded">WAN High Latency (&gt;120ms) or Loss (&gt;5%)</MenuItem>
-                </Select>
-              </FormControl>
+              <>
+                <FormControl size="small" fullWidth>
+                  <InputLabel>WAN Trigger</InputLabel>
+                  <Select label="WAN Trigger" value={rTrigger} onChange={(e) => setRTrigger(e.target.value)}>
+                    <MenuItem value="wan_down">WAN Down / All Probes Unreachable</MenuItem>
+                    <MenuItem value="wan_degraded">WAN High Latency (&gt;120ms) or Loss (&gt;5%)</MenuItem>
+                  </Select>
+                </FormControl>
+                <TextField
+                  size="small"
+                  type="number"
+                  fullWidth
+                  label="Consecutive Failed Checks Before Alerting (30s each)"
+                  helperText={`Requires ${rConsecutiveChecks} consecutive 30s check${rConsecutiveChecks === 1 ? '' : 's'} (~${rConsecutiveChecks * 30}s) to avoid single-blip false alarms`}
+                  value={rConsecutiveChecks}
+                  onChange={(e) => setRConsecutiveChecks(Math.max(1, Math.min(20, Number(e.target.value))))}
+                  inputProps={{ min: 1, max: 20, step: 1 }}
+                />
+              </>
             )}
 
             {rCategory === 'node' && (

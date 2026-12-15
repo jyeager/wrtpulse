@@ -241,3 +241,26 @@ func TestNodeHighUtilizationAlertRule(t *testing.T) {
 		t.Fatalf("expected 1 resolved event after recovery, got %d err=%v", len(resolved), err)
 	}
 }
+
+func TestWANDownHysteresisIgnoresSingleBlip(t *testing.T) {
+	eng := NewEngine(nil, nil, nil)
+	key := "builtin-wan-down|wan:primary"
+
+	// 1st and 2nd consecutive blips must not trigger (required=3)
+	if c, ok := eng.recordStreak(key, true, 3); ok || c != 1 {
+		t.Fatalf("1st blip: got count=%d reached=%v, want 1/false", c, ok)
+	}
+	if c, ok := eng.recordStreak(key, true, 3); ok || c != 2 {
+		t.Fatalf("2nd blip: got count=%d reached=%v, want 2/false", c, ok)
+	}
+	// A healthy check resets the streak
+	if c, ok := eng.recordStreak(key, false, 3); ok || c != 0 {
+		t.Fatalf("reset: got count=%d reached=%v, want 0/false", c, ok)
+	}
+	// Now 3 consecutive failures must trigger on the 3rd
+	eng.recordStreak(key, true, 3)
+	eng.recordStreak(key, true, 3)
+	if c, ok := eng.recordStreak(key, true, 3); !ok || c != 3 {
+		t.Fatalf("3rd consecutive failure: got count=%d reached=%v, want 3/true", c, ok)
+	}
+}

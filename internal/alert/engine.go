@@ -36,6 +36,10 @@ type Engine struct {
 	seenMu       sync.Mutex
 	seenDevices  map[string]bool
 	seenInitDone bool
+
+	// Consecutive failure counters per (ruleID|scopeKey) for stateful hysteresis (e.g., WAN Down).
+	streakMu sync.Mutex
+	streaks  map[string]int
 }
 
 // NewEngine creates the Unified Alerting Engine.
@@ -49,7 +53,22 @@ func NewEngine(s *store.Store, metSvc *metrics.Service, logger *slog.Logger) *En
 		logger:      logger,
 		bursts:      make(map[string][]time.Time),
 		seenDevices: make(map[string]bool),
+		streaks:     make(map[string]int),
 	}
+}
+
+func (e *Engine) recordStreak(key string, bad bool, required int) (int, bool) {
+	if required < 1 {
+		required = 1
+	}
+	e.streakMu.Lock()
+	defer e.streakMu.Unlock()
+	if !bad {
+		delete(e.streaks, key)
+		return 0, false
+	}
+	e.streaks[key]++
+	return e.streaks[key], e.streaks[key] >= required
 }
 
 // Start seeds built-in disabled starter rules and launches the periodic PRD 0001–0003 evaluator.
@@ -222,14 +241,25 @@ func (e *Engine) evaluateUnifiedRules(ctx context.Context) {
 		case "wan":
 			switch trigger {
 			case "wan_down":
+				required := intFromMap(rule.Condition, "consecutive_checks", 3)
+				streakKey := rule.ID + "|wan:primary"
 				if ov.WANReachability == "down" {
-					e.FireOrUpdate(ctx, rule, "wan:primary", rule.Name, "All configured WAN latency targets are unreachable or WAN interface is down.", "", nil, now)
-				} else if ov.WANReachability == "healthy" {
-					e.ResolveIfActive(ctx, rule, "wan:primary", "WAN Recovered", "WAN connectivity and latency probes are healthy again.", "", now)
+					if count, reached := e.recordStreak(streakKey, true, required); reached {
+						e.FireOrUpdate(
+							ctx, rule, "wan:primary", rule.Name,
+							fmt.Sprintf("All configured WAN latency targets have been unreachable for %d consecutive checks (~%ds).", count, count*30),
+							"", nil, now,
+						)
+					}
+				} else if ov.WANReachability == "healthy" || ov.WANReachability == "degraded" {
+					e.recordStreak(streakKey, false, required)
+					e.ResolveIfActive(ctx, rule, "wan:primary", "WAN Recovered", "WAN connectivity and latency probes are reachable again.", "", now)
 				}
 			case "wan_degraded":
 				maxRTT := floatFromMap(rule.Condition, "max_rtt_ms", 120)
 				maxLoss := floatFromMap(rule.Condition, "max_loss_pct", 5)
+				required := intFromMap(rule.Condition, "consecutive_checks", 3)
+				streakKey := rule.ID + "|wan:latency"
 				bad := false
 				reason := ""
 				for _, t := range ov.WANLatency {
@@ -240,8 +270,11 @@ func (e *Engine) evaluateUnifiedRules(ctx context.Context) {
 					}
 				}
 				if bad {
-					e.FireOrUpdate(ctx, rule, "wan:latency", rule.Name, reason, "", nil, now)
+					if count, reached := e.recordStreak(streakKey, true, required); reached {
+						e.FireOrUpdate(ctx, rule, "wan:latency", rule.Name, fmt.Sprintf("%s (%d consecutive checks)", reason, count), "", nil, now)
+					}
 				} else if len(ov.WANLatency) > 0 {
+					e.recordStreak(streakKey, false, required)
 					e.ResolveIfActive(ctx, rule, "wan:latency", "WAN Latency Recovered", "WAN latency and packet loss returned within thresholds.", "", now)
 				}
 			}
