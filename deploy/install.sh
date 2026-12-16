@@ -454,8 +454,8 @@ Wants=network-online.target
 Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=${DEPLOY_DIR}
-ExecStart=${DOCKER_BIN} compose --env-file ${ENV_FILE} ${SYSTEMD_COMPOSE_FILES} up -d
-ExecStop=${DOCKER_BIN} compose --env-file ${ENV_FILE} ${SYSTEMD_COMPOSE_FILES} down
+ExecStart=${DOCKER_BIN} compose --project-directory ${DEPLOY_DIR} --env-file ${ENV_FILE} ${SYSTEMD_COMPOSE_FILES} up -d
+ExecStop=${DOCKER_BIN} compose --project-directory ${DEPLOY_DIR} --env-file ${ENV_FILE} ${SYSTEMD_COMPOSE_FILES} stop
 TimeoutStartSec=0
 
 [Install]

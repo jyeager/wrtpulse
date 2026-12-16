@@ -254,5 +254,23 @@ if [[ "${HEALTHY}" -ne 1 ]]; then
   rollback
 fi
 
+# Ensure existing systemd unit stops cleanly instead of tearing down the container on reboot,
+# and remove any stale pre-pinned duplicate images (deploy-wrtpulse / wrtpulse-wrtpulse).
+if [[ -f /etc/systemd/system/wrtpulse.service ]] && grep -qE 'ExecStop=.* down$' /etc/systemd/system/wrtpulse.service; then
+  info "Updating wrtpulse.service to use 'stop' instead of 'down' on shutdown..."
+  if [[ $(id -u) -eq 0 ]]; then
+    sed -i -E 's/(ExecStop=.*) down$/\1 stop/' /etc/systemd/system/wrtpulse.service || true
+    systemctl daemon-reload >/dev/null 2>&1 || true
+  elif command -v sudo >/dev/null 2>&1; then
+    sudo sed -i -E 's/(ExecStop=.*) down$/\1 stop/' /etc/systemd/system/wrtpulse.service || true
+    sudo systemctl daemon-reload >/dev/null 2>&1 || true
+  fi
+fi
+for stale_img in deploy-wrtpulse:latest wrtpulse-wrtpulse:latest; do
+  if "${DOCKER_CMD[@]}" image inspect "${stale_img}" >/dev/null 2>&1; then
+    "${DOCKER_CMD[@]}" rmi "${stale_img}" >/dev/null 2>&1 || true
+  fi
+done
+
 write_ui_status "completed" "Updated wrtpulse from ${PREV_SHORT} to ${NEW_COMMIT} (${NEW_VERSION})." "${PREV_SHORT}" "${NEW_COMMIT}" 6 100
 ok "wrtpulse successfully updated from ${PREV_SHORT} to ${NEW_COMMIT} (${NEW_VERSION})!"

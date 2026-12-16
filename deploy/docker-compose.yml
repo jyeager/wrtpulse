@@ -1,5 +1,6 @@
 services:
   wrtpulse:
+    image: wrtpulse:latest
     build:
       context: ..
       dockerfile: deploy/Dockerfile
