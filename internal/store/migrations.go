@@ -752,4 +752,12 @@ ALTER TABLE metrics_settings ADD COLUMN auto_update_geoip INTEGER NOT NULL DEFAU
 ALTER TABLE metrics_settings ADD COLUMN geoip_update_days INTEGER NOT NULL DEFAULT 30;
 `,
 	},
+	{
+		version: 11,
+		sql: `
+-- Optional management / login URL on connected devices and topology devices.
+ALTER TABLE devices ADD COLUMN management_url TEXT NOT NULL DEFAULT '';
+ALTER TABLE topology_devices ADD COLUMN management_url TEXT NOT NULL DEFAULT '';
+`,
+	},
 }

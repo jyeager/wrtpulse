@@ -45,6 +45,7 @@ import DoneIcon from '@mui/icons-material/Done';
 import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import WifiOutlinedIcon from '@mui/icons-material/WifiOutlined';
 import SettingsEthernetOutlinedIcon from '@mui/icons-material/SettingsEthernetOutlined';
+import LoginOutlinedIcon from '@mui/icons-material/LoginOutlined';
 
 import {
   api,
@@ -337,6 +338,7 @@ export function TopologyPage() {
   const [devIP, setDevIP] = useState('');
   const [devMAC, setDevMAC] = useState('');
   const [devNotes, setDevNotes] = useState('');
+  const [devMgmtURL, setDevMgmtURL] = useState('');
   const [devVLANs, setDevVLANs] = useState('');
   const [devAttachTo, setDevAttachTo] = useState('');
   const [devAttachPort, setDevAttachPort] = useState('');
@@ -1137,6 +1139,7 @@ export function TopologyPage() {
           location: selectedTopoDevice.location,
           vlan_ids: selectedTopoDevice.vlan_ids,
           notes: selectedTopoDevice.notes,
+          management_url: selectedTopoDevice.management_url,
         });
         setSnack(`Set ${selectedTopoDevice.name} to ${count} physical port(s)`);
       }
@@ -1169,6 +1172,7 @@ export function TopologyPage() {
           location: selectedTopoDevice.location,
           vlan_ids: selectedTopoDevice.vlan_ids,
           notes: selectedTopoDevice.notes,
+          management_url: selectedTopoDevice.management_url,
         });
         setSnack(`Updated icon for ${selectedTopoDevice.name}`);
       }
@@ -1629,6 +1633,7 @@ export function TopologyPage() {
     setDevIP('');
     setDevMAC('');
     setDevNotes('');
+    setDevMgmtURL('');
     setDevVLANs(prefillVLANs.join(', '));
     setDevAttachTo(attachToKey);
     setDevAttachPort(attachPort);
@@ -1650,6 +1655,7 @@ export function TopologyPage() {
     setDevIP(dev.ip_address ?? '');
     setDevMAC(dev.mac_address ?? '');
     setDevNotes(dev.notes ?? '');
+    setDevMgmtURL(dev.management_url ?? '');
     setDevVLANs(dev.vlan_ids.join(', '));
     setDevAttachTo('');
     setDevAttachPort('');
@@ -1695,6 +1701,7 @@ export function TopologyPage() {
       location: devLocation.trim(),
       vlan_ids: parsedVLANs,
       notes: devNotes.trim(),
+      management_url: devMgmtURL.trim(),
     };
 
     if (editingDevice) {
@@ -3101,6 +3108,29 @@ export function TopologyPage() {
                             : 'Unmanaged / Dumb Device'
                       }
                     />
+                    {(() => {
+                      const loginURL = selectedTopoDevice?.management_url
+                        ? selectedTopoDevice.management_url
+                        : selectedOpenWRTNode?.host
+                          ? `${selectedOpenWRTNode.use_tls ? 'https' : 'http'}://${selectedOpenWRTNode.host}`
+                          : '';
+                      if (!loginURL) return null;
+                      return (
+                        <Tooltip title={`Open login (${loginURL})`}>
+                          <IconButton
+                            size="small"
+                            color="primary"
+                            component="a"
+                            href={loginURL}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label="Open device login"
+                          >
+                            <LoginOutlinedIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      );
+                    })()}
                   </Stack>
                   <Typography variant="body2" color="text.secondary">
                     {selectedOpenWRTNode
@@ -3550,6 +3580,13 @@ export function TopologyPage() {
                 <TextField label="IP Address (optional)" placeholder="192.168.1.50" value={devIP} onChange={(e) => setDevIP(e.target.value)} fullWidth />
                 <TextField label="MAC Address (optional)" placeholder="aa:bb:cc:dd:ee:ff" value={devMAC} onChange={(e) => setDevMAC(e.target.value)} fullWidth />
               </Stack>
+              <TextField
+                label="Login / Management URL (optional)"
+                placeholder="https://192.168.1.50 or http://switch.local"
+                value={devMgmtURL}
+                onChange={(e) => setDevMgmtURL(e.target.value)}
+                fullWidth
+              />
               <TextField label="Notes" multiline minRows={2} value={devNotes} onChange={(e) => setDevNotes(e.target.value)} fullWidth />
               {!editingDevice && allEndpoints.length > 0 && (
                 <>

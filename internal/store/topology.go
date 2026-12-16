@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -27,6 +28,28 @@ type TopologyDeviceInput struct {
 	Location       string `json:"location,omitempty"`
 	VLANIDs        []int  `json:"vlan_ids"`
 	Notes          string `json:"notes,omitempty"`
+	ManagementURL  string `json:"management_url,omitempty"`
+}
+
+// NormalizeManagementURL validates and normalizes an optional device login/management URL.
+// Only http:// and https:// schemes are permitted.
+func NormalizeManagementURL(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", nil
+	}
+	if !strings.Contains(s, "://") {
+		s = "http://" + s
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Host == "" {
+		return "", fmt.Errorf("invalid management URL")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return "", fmt.Errorf("management URL must use http:// or https://")
+	}
+	return u.String(), nil
 }
 
 // TopologyLinkInput carries create/update fields for manual/confirmed topology links.
@@ -80,19 +103,23 @@ func (s *Store) CreateTopologyDevice(ctx context.Context, in TopologyDeviceInput
 	if in.VLANIDs == nil {
 		in.VLANIDs = []int{}
 	}
+	mgmtURL, err := NormalizeManagementURL(in.ManagementURL)
+	if err != nil {
+		return TopologyDevice{}, err
+	}
 	vlansJSON, _ := json.Marshal(in.VLANIDs)
 	now := time.Now().UTC()
 	id := newID("tdev")
 
-	_, err := s.db.ExecContext(ctx, `
+	_, err = s.db.ExecContext(ctx, `
 INSERT INTO topology_devices (
 	id, name, device_type, category, linked_device_id, manufacturer, model,
-	port_count, icon, ip_address, mac_address, location, vlan_ids_json, notes, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	port_count, icon, ip_address, mac_address, location, vlan_ids_json, notes, management_url, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, in.Name, in.DeviceType, in.Category, in.LinkedDeviceID,
 		in.Manufacturer, in.Model, in.PortCount, strings.TrimSpace(in.Icon), in.IPAddress,
 		strings.ToLower(strings.TrimSpace(in.MACAddress)), in.Location,
-		string(vlansJSON), in.Notes, formatTime(now), formatTime(now),
+		string(vlansJSON), in.Notes, mgmtURL, formatTime(now), formatTime(now),
 	)
 	if err != nil {
 		return TopologyDevice{}, fmt.Errorf("insert topology_device: %w", err)
@@ -130,18 +157,22 @@ func (s *Store) UpdateTopologyDevice(ctx context.Context, id string, in Topology
 	if in.VLANIDs == nil {
 		in.VLANIDs = []int{}
 	}
+	mgmtURL, err := NormalizeManagementURL(in.ManagementURL)
+	if err != nil {
+		return TopologyDevice{}, err
+	}
 	vlansJSON, _ := json.Marshal(in.VLANIDs)
 
-	_, err := s.db.ExecContext(ctx, `
+	_, err = s.db.ExecContext(ctx, `
 UPDATE topology_devices SET
 	name = ?, device_type = ?, category = ?, linked_device_id = ?,
 	manufacturer = ?, model = ?, port_count = ?, icon = ?, ip_address = ?,
-	mac_address = ?, location = ?, vlan_ids_json = ?, notes = ?, updated_at = ?
+	mac_address = ?, location = ?, vlan_ids_json = ?, notes = ?, management_url = ?, updated_at = ?
 WHERE id = ?`,
 		in.Name, in.DeviceType, in.Category, in.LinkedDeviceID,
 		in.Manufacturer, in.Model, in.PortCount, strings.TrimSpace(in.Icon), in.IPAddress,
 		strings.ToLower(strings.TrimSpace(in.MACAddress)), in.Location,
-		string(vlansJSON), in.Notes, formatTime(time.Now().UTC()), id,
+		string(vlansJSON), in.Notes, mgmtURL, formatTime(time.Now().UTC()), id,
 	)
 	if err != nil {
 		return TopologyDevice{}, fmt.Errorf("update topology_device: %w", err)

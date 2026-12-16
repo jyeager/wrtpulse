@@ -189,6 +189,7 @@ type TopologyDevice struct {
 	Location       string    `json:"location,omitempty"`
 	VLANIDs        []int     `json:"vlan_ids"`
 	Notes          string    `json:"notes,omitempty"`
+	ManagementURL  string    `json:"management_url,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
 }
@@ -393,6 +394,7 @@ type Device struct {
 	DisplayName   string            `json:"display_name"`
 	Category      string            `json:"category"` // phone, laptop, desktop, server, iot, camera, tv, printer, gaming, network, other
 	Notes         string            `json:"notes,omitempty"`
+	ManagementURL string            `json:"management_url,omitempty"`
 	Status        string            `json:"status"` // online, offline, archived
 	ArchiveExempt bool              `json:"archive_exempt"`
 	FirstSeenAt   time.Time         `json:"first_seen_at"`
@@ -498,6 +500,7 @@ type DeviceUpdateInput struct {
 	CustomName    *string `json:"custom_name,omitempty"`
 	Category      *string `json:"category,omitempty"`
 	Notes         *string `json:"notes,omitempty"`
+	ManagementURL *string `json:"management_url,omitempty"`
 	ArchiveExempt *bool   `json:"archive_exempt,omitempty"`
 	Action        string  `json:"action,omitempty"` // "", "archive", "unarchive"
 }

@@ -557,6 +557,13 @@ func (s *Store) UpdateDevice(ctx context.Context, id string, upd DeviceUpdateInp
 	if upd.Notes != nil {
 		cur.Notes = strings.TrimSpace(*upd.Notes)
 	}
+	if upd.ManagementURL != nil {
+		normURL, err := NormalizeManagementURL(*upd.ManagementURL)
+		if err != nil {
+			return Device{}, err
+		}
+		cur.ManagementURL = normURL
+	}
 	if upd.ArchiveExempt != nil {
 		cur.ArchiveExempt = *upd.ArchiveExempt
 	}
@@ -584,9 +591,9 @@ func (s *Store) UpdateDevice(ctx context.Context, id string, upd DeviceUpdateInp
 	}
 
 	_, err = s.db.ExecContext(ctx, `
-UPDATE devices SET custom_name = ?, category = ?, notes = ?, archive_exempt = ?, status = ?, archived_at = ?, updated_at = ?
+UPDATE devices SET custom_name = ?, category = ?, notes = ?, management_url = ?, archive_exempt = ?, status = ?, archived_at = ?, updated_at = ?
 WHERE id = ?`,
-		cur.CustomName, cur.Category, cur.Notes, boolToInt(cur.ArchiveExempt), cur.Status, archivedAtStr, formatTime(now), id,
+		cur.CustomName, cur.Category, cur.Notes, cur.ManagementURL, boolToInt(cur.ArchiveExempt), cur.Status, archivedAtStr, formatTime(now), id,
 	)
 	if err != nil {
 		return Device{}, fmt.Errorf("update device: %w", err)
@@ -981,7 +988,7 @@ ORDER BY status DESC, last_seen_at DESC`)
 	_ = iRows.Close()
 
 	dRows, err := s.db.QueryContext(ctx, `
-SELECT id, custom_name, category, notes, status, archive_exempt, first_seen_at, last_seen_at, archived_at, created_at, updated_at
+SELECT id, custom_name, category, notes, management_url, status, archive_exempt, first_seen_at, last_seen_at, archived_at, created_at, updated_at
 FROM devices`)
 	if err != nil {
 		return nil, fmt.Errorf("load devices: %w", err)
@@ -995,7 +1002,7 @@ FROM devices`)
 			exempt              int
 			fs, ls, ar, cr, upd string
 		)
-		if err := dRows.Scan(&d.ID, &d.CustomName, &d.Category, &d.Notes, &d.Status, &exempt, &fs, &ls, &ar, &cr, &upd); err != nil {
+		if err := dRows.Scan(&d.ID, &d.CustomName, &d.Category, &d.Notes, &d.ManagementURL, &d.Status, &exempt, &fs, &ls, &ar, &cr, &upd); err != nil {
 			return nil, err
 		}
 		d.ArchiveExempt = exempt != 0

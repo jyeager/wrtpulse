@@ -39,6 +39,7 @@ import NetworkCheckIcon from '@mui/icons-material/NetworkCheck';
 import SpeedIcon from '@mui/icons-material/Speed';
 import ArticleOutlinedIcon from '@mui/icons-material/ArticleOutlined';
 import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
+import LoginOutlinedIcon from '@mui/icons-material/LoginOutlined';
 
 import { api, NodeHealthSummary, NodeInput, NodeLogCounts, OpenWRTNode } from '../api/client';
 import { NodeDialog } from '../components/NodeDialog';
@@ -524,7 +525,21 @@ export function NodesPage() {
                     )}
                     {renderCapabilities(node)}
                   </TableCell>
-                  <TableCell align="right">
+                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                    {node.host && (
+                      <Tooltip title={`Open login (${node.use_tls ? 'https' : 'http'}://${node.host})`}>
+                        <IconButton
+                          aria-label={`Login ${node.display_name}`}
+                          color="primary"
+                          component="a"
+                          href={`${node.use_tls ? 'https' : 'http'}://${node.host}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          <LoginOutlinedIcon />
+                        </IconButton>
+                      </Tooltip>
+                    )}
                     <Tooltip title="View node CPU, RAM, interfaces & client metrics">
                       <IconButton
                         aria-label={`Metrics ${node.display_name}`}

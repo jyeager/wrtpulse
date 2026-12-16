@@ -160,6 +160,7 @@ export interface TopologyDevice {
   location?: string;
   vlan_ids: number[];
   notes?: string;
+  management_url?: string;
   created_at: string;
   updated_at: string;
 }
@@ -178,6 +179,7 @@ export interface TopologyDeviceInput {
   location?: string;
   vlan_ids: number[];
   notes?: string;
+  management_url?: string;
 }
 
 export interface TopologyLink {
@@ -618,6 +620,7 @@ export interface ConnectedDevice {
   display_name: string;
   category: string;
   notes?: string;
+  management_url?: string;
   status: 'online' | 'offline' | 'archived';
   archive_exempt: boolean;
   first_seen_at: string;
@@ -1381,6 +1384,7 @@ export const api = {
       custom_name?: string;
       category?: string;
       notes?: string;
+      management_url?: string;
       archive_exempt?: boolean;
       action?: 'archive' | 'unarchive';
     },

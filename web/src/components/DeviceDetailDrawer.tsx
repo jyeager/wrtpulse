@@ -32,6 +32,7 @@ import {
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import HubOutlinedIcon from '@mui/icons-material/HubOutlined';
+import LoginOutlinedIcon from '@mui/icons-material/LoginOutlined';
 import ArchiveOutlinedIcon from '@mui/icons-material/ArchiveOutlined';
 import UnarchiveOutlinedIcon from '@mui/icons-material/UnarchiveOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
@@ -125,6 +126,7 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
   const [customName, setCustomName] = useState('');
   const [category, setCategory] = useState('other');
   const [notes, setNotes] = useState('');
+  const [managementURL, setManagementURL] = useState('');
   const [archiveExempt, setArchiveExempt] = useState(false);
 
   // Live traffic SSE stream
@@ -166,6 +168,7 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
         setCustomName(res.device.custom_name ?? '');
         setCategory(res.device.category || 'other');
         setNotes(res.device.notes ?? '');
+        setManagementURL(res.device.management_url ?? '');
         setArchiveExempt(res.device.archive_exempt);
       } catch (err) {
         if (!cancelled) {
@@ -226,6 +229,7 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
         custom_name: customName,
         category,
         notes,
+        management_url: managementURL,
         archive_exempt: archiveExempt,
       });
       setDevice(updated);
@@ -448,9 +452,25 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
                 First seen {new Date(device.first_seen_at).toLocaleString()} · Last active {new Date(device.last_seen_at).toLocaleString()}
               </Typography>
             </Box>
-            <IconButton onClick={onClose} aria-label="Close device details">
-              <CloseIcon />
-            </IconButton>
+            <Stack direction="row" spacing={0.5} alignItems="center">
+              {device.management_url && (
+                <Tooltip title={`Open login (${device.management_url})`}>
+                  <IconButton
+                    component="a"
+                    href={device.management_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    color="primary"
+                    aria-label={`Open login for ${device.display_name}`}
+                  >
+                    <LoginOutlinedIcon />
+                  </IconButton>
+                </Tooltip>
+              )}
+              <IconButton onClick={onClose} aria-label="Close device details">
+                <CloseIcon />
+              </IconButton>
+            </Stack>
           </Stack>
 
           {error && (
@@ -931,6 +951,17 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
                       ))}
                     </Select>
                   </FormControl>
+                </Grid>
+                <Grid size={{ xs: 12 }}>
+                  <TextField
+                    label="Login / Management URL (optional)"
+                    placeholder="https://192.168.1.50 or http://device.local:8006"
+                    size="small"
+                    fullWidth
+                    disabled={!canEdit}
+                    value={managementURL}
+                    onChange={(e) => setManagementURL(e.target.value)}
+                  />
                 </Grid>
                 <Grid size={{ xs: 12 }}>
                   <TextField

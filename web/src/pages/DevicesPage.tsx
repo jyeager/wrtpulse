@@ -34,6 +34,7 @@ import {
 import RefreshIcon from '@mui/icons-material/Refresh';
 import MergeTypeOutlinedIcon from '@mui/icons-material/MergeTypeOutlined';
 import HubOutlinedIcon from '@mui/icons-material/HubOutlined';
+import LoginOutlinedIcon from '@mui/icons-material/LoginOutlined';
 import WifiOutlinedIcon from '@mui/icons-material/WifiOutlined';
 import SettingsEthernetOutlinedIcon from '@mui/icons-material/SettingsEthernetOutlined';
 import ClearAllOutlinedIcon from '@mui/icons-material/ClearAllOutlined';
@@ -706,7 +707,22 @@ export function DevicesPage() {
                           <span>{formatRelative(d.last_seen_at)}</span>
                         </Tooltip>
                       </TableCell>
-                      <TableCell align="right" onClick={(e) => e.stopPropagation()}>
+                      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()}>
+                        {d.management_url && (
+                          <Tooltip title={`Open login (${d.management_url})`}>
+                            <IconButton
+                              size="small"
+                              color="primary"
+                              component="a"
+                              href={d.management_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-label={`Login to ${d.display_name}`}
+                            >
+                              <LoginOutlinedIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                        )}
                         <Tooltip title="Highlight WAN Path on Topology">
                           <IconButton
                             size="small"
