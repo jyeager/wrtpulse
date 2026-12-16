@@ -87,6 +87,10 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	// Revoke any local break-glass admin sessions on startup/reboot (SSO sessions are preserved).
+	if cleared, err := st.DeleteBreakGlassSessions(ctx); err == nil && cleared > 0 {
+		logger.Info("revoked break-glass admin sessions on startup", "count", cleared)
+	}
 	logger.Info("hydrated environment on startup",
 		"nodes", len(env.Nodes),
 		"vlans", len(env.VLANs),

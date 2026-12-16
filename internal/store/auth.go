@@ -561,6 +561,17 @@ func (s *Store) DeleteAllSessions(ctx context.Context) (int64, error) {
 	return n, nil
 }
 
+// DeleteBreakGlassSessions revokes all local break-glass admin sessions (e.g. on server startup/reboot)
+// while preserving OIDC/GitHub SSO sessions.
+func (s *Store) DeleteBreakGlassSessions(ctx context.Context) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM auth_sessions WHERE provider IN ('breakglass', 'local')`)
+	if err != nil {
+		return 0, fmt.Errorf("delete breakglass auth_sessions: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
 // RecordAuditEvent appends an authentication or deployment audit log row.
 func (s *Store) RecordAuditEvent(ctx context.Context, eventType, clientIP, zone, actor, details string) error {
 	_, err := s.db.ExecContext(ctx, `

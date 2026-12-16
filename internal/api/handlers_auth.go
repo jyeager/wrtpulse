@@ -469,9 +469,13 @@ func (s *Server) issueSessionCookie(w http.ResponseWriter, r *http.Request, cfg 
 	if err != nil {
 		return err
 	}
+	isBreakGlass := provider == "breakglass" || provider == "local"
 	ttl := time.Duration(cfg.SessionIdleSec) * time.Second
 	if ttl <= 0 {
 		ttl = 7 * 24 * time.Hour
+	}
+	if isBreakGlass && ttl > 4*time.Hour {
+		ttl = 4 * time.Hour
 	}
 	now := time.Now().UTC()
 	sess := store.AuthSession{
@@ -489,16 +493,21 @@ func (s *Server) issueSessionCookie(w http.ResponseWriter, r *http.Request, cfg 
 	if err := s.store.CreateSession(r.Context(), sess); err != nil {
 		return err
 	}
-	http.SetCookie(w, &http.Cookie{
+	cookie := &http.Cookie{
 		Name:     auth.SessionCookieName,
 		Value:    rawToken,
 		Path:     "/",
-		Expires:  sess.ExpiresAt,
-		MaxAge:   int(ttl.Seconds()),
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 		Secure:   isRequestHTTPS(r),
-	})
+	}
+	// Break-glass admin sessions use a browser-session cookie (cleared on browser close)
+	// and are also revoked on server restart; SSO sessions persist across browser restarts.
+	if !isBreakGlass {
+		cookie.Expires = sess.ExpiresAt
+		cookie.MaxAge = int(ttl.Seconds())
+	}
+	http.SetCookie(w, cookie)
 	return nil
 }
 
