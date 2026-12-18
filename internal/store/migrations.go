@@ -858,4 +858,31 @@ CREATE INDEX IF NOT EXISTS idx_dns_queries_client ON dns_queries(client_ip, quer
 CREATE INDEX IF NOT EXISTS idx_dns_queries_action ON dns_queries(action, queried_at);
 `,
 	},
+	{
+		version: 16,
+		sql: `
+-- Scheduled & on-demand WAN Speed Tests history (PRD 0013).
+CREATE TABLE IF NOT EXISTS wan_speed_tests (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	tested_at TEXT NOT NULL,
+	trigger TEXT NOT NULL DEFAULT 'manual',
+	download_mbps REAL NOT NULL DEFAULT 0,
+	upload_mbps REAL NOT NULL DEFAULT 0,
+	ping_ms REAL NOT NULL DEFAULT 0,
+	jitter_ms REAL NOT NULL DEFAULT 0,
+	server_name TEXT NOT NULL DEFAULT '',
+	status TEXT NOT NULL DEFAULT 'ok',
+	error_message TEXT NOT NULL DEFAULT '',
+	duration_ms INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_wan_speed_tests_ts ON wan_speed_tests(tested_at);
+
+CREATE TABLE IF NOT EXISTS wan_speed_test_settings (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	enabled INTEGER NOT NULL DEFAULT 0,
+	interval_hours INTEGER NOT NULL DEFAULT 6,
+	updated_at TEXT NOT NULL DEFAULT ''
+);
+`,
+	},
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/jyeager/wrtpulse/internal/metrics"
 	"github.com/jyeager/wrtpulse/internal/oui"
 	"github.com/jyeager/wrtpulse/internal/reverseproxy"
+	"github.com/jyeager/wrtpulse/internal/speedtest"
 	"github.com/jyeager/wrtpulse/internal/store"
 	"github.com/jyeager/wrtpulse/internal/syslog"
 	"github.com/jyeager/wrtpulse/internal/wifi"
@@ -35,6 +36,7 @@ type Server struct {
 	wifi         *wifi.Service
 	dns          *dns.Service
 	firmware     *firmware.Service
+	speedtest    *speedtest.Service
 	oauth        *auth.OAuthManager
 	loginLimiter *auth.RateLimiter
 	reverseProxy *reverseproxy.Service
@@ -57,6 +59,7 @@ func NewServer(s *store.Store, policy *auth.Policy, disc *discovery.Service, web
 	sysSvc.SetDNSCallback(dnsSvc.IngestSyslogBatch)
 	fwSvc := firmware.NewService(s, nil)
 	fwSvc.SetOnChecked(alrtEng.EvaluateFirmwareStatus)
+	stSvc := speedtest.NewService(s, nil)
 	srv := &Server{
 		store:        s,
 		policy:       policy,
@@ -68,6 +71,7 @@ func NewServer(s *store.Store, policy *auth.Policy, disc *discovery.Service, web
 		wifi:         wifiSvc,
 		dns:          dnsSvc,
 		firmware:     fwSvc,
+		speedtest:    stSvc,
 		oauth:        auth.NewOAuthManager(),
 		loginLimiter: auth.NewRateLimiter(15, 5*time.Minute),
 		reverseProxy: reverseproxy.NewService(s),
@@ -125,6 +129,13 @@ func (s *Server) SetDNSService(dSvc *dns.Service) {
 func (s *Server) SetFirmwareService(fSvc *firmware.Service) {
 	if fSvc != nil {
 		s.firmware = fSvc
+	}
+}
+
+// SetSpeedTestService attaches the WAN Speed Test service.
+func (s *Server) SetSpeedTestService(stSvc *speedtest.Service) {
+	if stSvc != nil {
+		s.speedtest = stSvc
 	}
 }
 
@@ -226,6 +237,11 @@ func (s *Server) registerRoutes() {
 	// OpenWRT Firmware Update Tracker (PRD 0012)
 	s.mux.Handle("GET /api/v1/firmware/status", s.policy.RequireRead(http.HandlerFunc(s.handleGetFirmwareStatus)))
 	s.mux.Handle("POST /api/v1/firmware/check", s.policy.RequireAdmin(http.HandlerFunc(s.handleCheckFirmwareUpdates)))
+
+	// Scheduled & On-Demand WAN Speed Tests (PRD 0013)
+	s.mux.Handle("GET /api/v1/speedtest/history", s.policy.RequireRead(http.HandlerFunc(s.handleGetSpeedTestHistory)))
+	s.mux.Handle("POST /api/v1/speedtest/run", s.policy.RequireAdmin(http.HandlerFunc(s.handleRunSpeedTest)))
+	s.mux.Handle("PUT /api/v1/speedtest/schedule", s.policy.RequireAdmin(http.HandlerFunc(s.handleUpdateSpeedTestSchedule)))
 
 	s.mux.Handle("POST /api/v1/geoip/download-free", s.policy.RequireAdmin(http.HandlerFunc(s.handleGeoIPDownloadFree)))
 	s.mux.Handle("POST /api/v1/geoip/upload", s.policy.RequireAdmin(http.HandlerFunc(s.handleGeoIPUpload)))

@@ -27,6 +27,7 @@ export type DashboardTileID =
   | 'wifi_airtime'
   | 'top_dns'
   | 'top_connections'
+  | 'wan_speedtest'
   | 'connection_map'
   | 'syslog_issues'
   | 'drift_changes';
@@ -50,6 +51,7 @@ export const TILE_LABELS: Record<DashboardTileID, string> = {
   wifi_airtime: 'Wi-Fi Airtime Utilization',
   top_dns: 'Top DNS Domains',
   top_connections: 'Top External Connections',
+  wan_speedtest: 'WAN Speed Test',
   connection_map: 'Live Connection Map',
   syslog_issues: 'Syslog Warnings & Errors',
   drift_changes: 'Environment Drift & Changes',
@@ -66,6 +68,7 @@ export const DEFAULT_DASHBOARD_LAYOUT: DashboardTileConfig[] = [
   { id: 'wifi_airtime', span: 6, visible: true },
   { id: 'top_dns', span: 6, visible: true },
   { id: 'top_connections', span: 6, visible: true },
+  { id: 'wan_speedtest', span: 6, visible: true },
   { id: 'connection_map', span: 12, visible: false },
   { id: 'syslog_issues', span: 12, visible: true },
   { id: 'drift_changes', span: 12, visible: true },

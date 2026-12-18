@@ -1292,6 +1292,46 @@ export interface FirmwareStatusResponse {
   nodes: NodeFirmwareStatus[];
 }
 
+export interface WANSpeedTestRecord {
+  id: number;
+  tested_at: string;
+  trigger: 'manual' | 'scheduled';
+  download_mbps: number;
+  upload_mbps: number;
+  ping_ms: number;
+  jitter_ms: number;
+  server_name?: string;
+  status: 'ok' | 'error';
+  error_message?: string;
+  duration_ms: number;
+}
+
+export interface SpeedTestScheduleConfig {
+  enabled: boolean;
+  interval_hours: number;
+  next_run_at?: string;
+}
+
+export interface SpeedTestSummaryStats {
+  count: number;
+  avg_download_mbps: number;
+  max_download_mbps: number;
+  min_download_mbps: number;
+  avg_upload_mbps: number;
+  max_upload_mbps: number;
+  avg_ping_ms: number;
+}
+
+export interface SpeedTestHistoryResponse {
+  range: string;
+  generated_at: string;
+  running: boolean;
+  latest?: WANSpeedTestRecord;
+  summary: SpeedTestSummaryStats;
+  history: WANSpeedTestRecord[];
+  schedule: SpeedTestScheduleConfig;
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -1769,6 +1809,18 @@ export const api = {
   getFirmwareStatus: () => request<FirmwareStatusResponse>('/api/v1/firmware/status'),
   checkFirmwareUpdates: () =>
     request<FirmwareStatusResponse>('/api/v1/firmware/check', { method: 'POST' }),
+  getSpeedTestHistory: (range = '7d') =>
+    request<SpeedTestHistoryResponse>(`/api/v1/speedtest/history?range=${encodeURIComponent(range)}`),
+  runSpeedTest: (range = '7d') =>
+    request<{ result: WANSpeedTestRecord; history: SpeedTestHistoryResponse }>(
+      `/api/v1/speedtest/run?range=${encodeURIComponent(range)}`,
+      { method: 'POST' },
+    ),
+  updateSpeedTestSchedule: (enabled: boolean, interval_hours: number) =>
+    request<{ ok: boolean; schedule: SpeedTestScheduleConfig }>('/api/v1/speedtest/schedule', {
+      method: 'PUT',
+      body: JSON.stringify({ enabled, interval_hours }),
+    }),
   getNodeMetrics: (id: string, range = '24h') =>
     request<NodeMetricsDetail>(`/api/v1/metrics/nodes/${encodeURIComponent(id)}?range=${encodeURIComponent(range)}`),
   getGeoIPStatus: () => request<GeoIPStatus>('/api/v1/geoip/status'),

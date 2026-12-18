@@ -54,6 +54,7 @@ import { ConnectionMapTile } from '../components/ConnectionMapTile';
 import { WiFiAirtimeTile } from '../components/WiFiAirtimeTile';
 import { TopDNSTile } from '../components/TopDNSTile';
 import { TopConnectionsTile } from '../components/TopConnectionsTile';
+import { WANSpeedTestTile } from '../components/WANSpeedTestTile';
 import {
   DashboardTileConfig,
   DashboardTileID,
@@ -1396,6 +1397,9 @@ export function OverviewPage() {
 
             case 'top_connections':
               return <TopConnectionsTile />;
+
+            case 'wan_speedtest':
+              return <WANSpeedTestTile />;
 
             case 'drift_changes':
               if (changes.length === 0) return null;

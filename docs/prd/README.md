@@ -37,6 +37,7 @@ Copy [`TEMPLATE.md`](TEMPLATE.md) when starting a new PRD.
 | `0010` | [Wi-Fi Health, RF Advisor & 802.11r Roaming Analytics (Epic)](0010-wifi-health-rf-advisor-and-roaming.md) | Implemented |
 | `0011` | [DNS Query Visibility, Traffic & Top Domains (Epic)](0011-dns-query-visibility-and-analytics.md) | Implemented |
 | `0012` | [OpenWRT Firmware Update Tracker & Alerting](0012-openwrt-firmware-update-tracker.md) | Implemented |
+| `0013` | [Scheduled & On-Demand WAN Speed Tests](0013-wan-speed-tests.md) | Implemented |
 
 ## Recommended Implementation Order
 
@@ -55,3 +56,4 @@ To avoid retrofitting auth/zone middleware across dozens of routes while respect
 11. **Phase 11 — PRD 0010 (Wi-Fi Health, RF Advisor & 802.11r Roaming Analytics):** 60s batched RF telemetry (`wifi_radio_metrics`) & hardware channel discovery, automatic AP-to-AP roaming log (`wifi_roaming_events`) with `hostapd` syslog-correlated `802.11r FT` vs `Standard` roam detection, per-SSID 802.11r/k/v status & one-click SSH roaming setup, two-pass `iw dev` + `iwinfo scan` neighbor & Own-AP RF Visibility matrix, interactive 2.4/5 GHz RF Channel Spectrum chart, joint whole-network 2.4/5 GHz channel optimizer (with 802.11s mesh lockstep & inter-AP RSSI weighting), TX power & 802.11r/k/v advisor, and persistent recommendation silencing (`wifi_silenced_recommendations`).
 12. **Phase 12 — PRD 0011 (DNS Query Visibility, Traffic & Top Domains):** Real-time `dnsmasq` syslog query/outcome parser (`dns_queries`, 7d retention), one-click OpenWRT `logqueries` enable/disable over SSH, and `/dns` visibility dashboard with KPIs, DNS traffic chart, cross-filterable top domains/clients/blocked domains, query types/upstreams, and live searchable query log.
 13. **Phase 13 — PRD 0012 (OpenWRT Firmware Update Tracker & Alerting):** Automatic 12h + on-demand OpenWRT stable release checks (`sysupgrade.openwrt.org`), per-node Firmware Selector badges on `/nodes` and the Overview Node Health tile, and built-in `OpenWRT Firmware Update Available` alerting with auto-recovery.
+14. **Phase 14 — PRD 0013 (Scheduled & On-Demand WAN Speed Tests):** Zero-dependency native Go multi-stream WAN download/upload/ping/jitter benchmarks (`wan_speed_tests`, 90d retention), configurable schedule (`1h`–`24h`), `/speedtest` history & charts page, and customizable **WAN Speed Test** Overview dashboard tile.

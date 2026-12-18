@@ -12,6 +12,7 @@ import { LogsPage } from './pages/LogsPage';
 import { NodesPage } from './pages/NodesPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { SpeedTestPage } from './pages/SpeedTestPage';
 import { TopologyPage } from './pages/TopologyPage';
 import { TrafficAnalysisPage } from './pages/TrafficAnalysisPage';
 import { VLANsPage } from './pages/VLANsPage';
@@ -37,6 +38,7 @@ export function AppRoutes() {
               <Route path="/devices" element={<DevicesPage />} />
               <Route path="/connections" element={<ExternalConnectionsPage />} />
               <Route path="/traffic" element={<TrafficAnalysisPage />} />
+              <Route path="/speedtest" element={<SpeedTestPage />} />
               <Route path="/logs" element={<LogsPage />} />
               <Route path="/alerts" element={<AlertsPage />} />
               <Route path="/settings" element={<SettingsPage />} />
