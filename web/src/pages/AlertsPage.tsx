@@ -364,7 +364,7 @@ export function AlertsPage() {
         <Alert
           severity="info"
           action={
-            <Button color="inherit" size="small" variant="outlined" onClick={() => navigate('/login')}>
+            <Button color="inherit" size="small" variant="outlined" onClick={() => navigate('/login?next=%2Falerts')}>
               Sign In
             </Button>
           }

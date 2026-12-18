@@ -238,7 +238,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             label="Read-Only · Sign In"
             color="default"
             variant="outlined"
-            onClick={() => navigate('/login')}
+            onClick={() => navigate(`/login?next=${encodeURIComponent(location.pathname + location.search)}`)}
           />
         </Tooltip>
       );
@@ -393,7 +393,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ) : (
               auth?.auth_configured && (
                 <Tooltip title="Sign in">
-                  <IconButton aria-label="Sign in" onClick={() => navigate('/login')}>
+                  <IconButton aria-label="Sign in" onClick={() => navigate(`/login?next=${encodeURIComponent(location.pathname + location.search)}`)}>
                     <LoginOutlinedIcon />
                   </IconButton>
                 </Tooltip>

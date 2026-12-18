@@ -648,7 +648,7 @@ export function SettingsPage() {
               You are viewing wrtpulse in Read-Only mode. Sign in as an Administrator to configure OAuth/OIDC, manage the external allowlist, revoke sessions, or deploy the OpenWRT reverse proxy.
             </Typography>
             <Box>
-              <Button variant="contained" startIcon={<LoginOutlinedIcon />} onClick={() => navigate('/login')}>
+              <Button variant="contained" startIcon={<LoginOutlinedIcon />} onClick={() => navigate('/login?next=%2Fsettings')}>
                 Sign in as Admin
               </Button>
             </Box>

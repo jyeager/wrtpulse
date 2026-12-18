@@ -30,6 +30,11 @@ export function LoginPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const urlError = searchParams.get('error');
+  const rawNext = searchParams.get('next') || '';
+  const nextPath =
+    rawNext.startsWith('/') && !rawNext.startsWith('//') && rawNext !== '/login'
+      ? rawNext
+      : '/';
 
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
@@ -57,7 +62,7 @@ export function LoginPage() {
     try {
       await api.breakGlassLogin(username, password);
       await refreshAuth();
-      navigate('/', { replace: true });
+      navigate(nextPath, { replace: true });
     } catch (err) {
       setFormError(err instanceof ApiError ? err.message : 'Sign-in failed');
     } finally {
@@ -109,7 +114,7 @@ export function LoginPage() {
               <Alert
                 severity="success"
                 action={
-                  <Button size="small" color="inherit" onClick={() => navigate('/')}>
+                  <Button size="small" color="inherit" onClick={() => navigate(nextPath)}>
                     Open App
                   </Button>
                 }
@@ -127,7 +132,7 @@ export function LoginPage() {
                     fullWidth
                     startIcon={<LoginOutlinedIcon />}
                     onClick={() => {
-                      window.location.href = '/auth/login/oidc';
+                      window.location.href = `/auth/login/oidc?next=${encodeURIComponent(nextPath)}`;
                     }}
                   >
                     Sign in with OIDC
@@ -140,7 +145,7 @@ export function LoginPage() {
                     fullWidth
                     startIcon={<LoginOutlinedIcon />}
                     onClick={() => {
-                      window.location.href = '/auth/login/github';
+                      window.location.href = `/auth/login/github?next=${encodeURIComponent(nextPath)}`;
                     }}
                   >
                     Sign in with GitHub
