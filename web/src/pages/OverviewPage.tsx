@@ -53,6 +53,7 @@ import { NodeMetricsDrawer } from '../components/NodeMetricsDrawer';
 import { ConnectionMapTile } from '../components/ConnectionMapTile';
 import { WiFiAirtimeTile } from '../components/WiFiAirtimeTile';
 import { TopDNSTile } from '../components/TopDNSTile';
+import { TopConnectionsTile } from '../components/TopConnectionsTile';
 import {
   DashboardTileConfig,
   DashboardTileID,
@@ -1342,6 +1343,9 @@ export function OverviewPage() {
 
             case 'top_dns':
               return <TopDNSTile range={range} />;
+
+            case 'top_connections':
+              return <TopConnectionsTile />;
 
             case 'drift_changes':
               if (changes.length === 0) return null;
