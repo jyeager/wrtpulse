@@ -834,4 +834,28 @@ CREATE TABLE IF NOT EXISTS wifi_silenced_recommendations (
 ALTER TABLE wifi_roaming_events ADD COLUMN roam_type TEXT NOT NULL DEFAULT '';
 `,
 	},
+	{
+		version: 15,
+		sql: `
+-- DNS Query Visibility: parsed dnsmasq queries, outcomes, upstreams, and top-domain analytics (PRD 0011).
+CREATE TABLE IF NOT EXISTS dns_queries (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	queried_at TEXT NOT NULL,
+	node_id TEXT NOT NULL DEFAULT '',
+	node_name TEXT NOT NULL DEFAULT '',
+	client_ip TEXT NOT NULL DEFAULT '',
+	device_id TEXT NOT NULL DEFAULT '',
+	device_name TEXT NOT NULL DEFAULT '',
+	domain TEXT NOT NULL,
+	query_type TEXT NOT NULL DEFAULT 'A',
+	action TEXT NOT NULL DEFAULT 'unknown',
+	upstream TEXT NOT NULL DEFAULT '',
+	answer TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_dns_queries_ts ON dns_queries(queried_at);
+CREATE INDEX IF NOT EXISTS idx_dns_queries_domain ON dns_queries(domain, queried_at);
+CREATE INDEX IF NOT EXISTS idx_dns_queries_client ON dns_queries(client_ip, queried_at);
+CREATE INDEX IF NOT EXISTS idx_dns_queries_action ON dns_queries(action, queried_at);
+`,
+	},
 }

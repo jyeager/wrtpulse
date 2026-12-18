@@ -12,6 +12,7 @@ import (
 	"github.com/jyeager/wrtpulse/internal/auth"
 	"github.com/jyeager/wrtpulse/internal/devices"
 	"github.com/jyeager/wrtpulse/internal/discovery"
+	"github.com/jyeager/wrtpulse/internal/dns"
 	"github.com/jyeager/wrtpulse/internal/geoip"
 	"github.com/jyeager/wrtpulse/internal/metrics"
 	"github.com/jyeager/wrtpulse/internal/oui"
@@ -31,6 +32,7 @@ type Server struct {
 	syslog       *syslog.Service
 	alerts       *alert.Engine
 	wifi         *wifi.Service
+	dns          *dns.Service
 	oauth        *auth.OAuthManager
 	loginLimiter *auth.RateLimiter
 	reverseProxy *reverseproxy.Service
@@ -49,6 +51,8 @@ func NewServer(s *store.Store, policy *auth.Policy, disc *discovery.Service, web
 	alrtEng := alert.NewEngine(s, metSvc, nil)
 	sysSvc.SetAlertCallback(alrtEng.EvaluateSyslogBatch)
 	wifiSvc := wifi.NewService(s, nil)
+	dnsSvc := dns.NewService(s, nil)
+	sysSvc.SetDNSCallback(dnsSvc.IngestSyslogBatch)
 	srv := &Server{
 		store:        s,
 		policy:       policy,
@@ -58,6 +62,7 @@ func NewServer(s *store.Store, policy *auth.Policy, disc *discovery.Service, web
 		syslog:       sysSvc,
 		alerts:       alrtEng,
 		wifi:         wifiSvc,
+		dns:          dnsSvc,
 		oauth:        auth.NewOAuthManager(),
 		loginLimiter: auth.NewRateLimiter(15, 5*time.Minute),
 		reverseProxy: reverseproxy.NewService(s),
@@ -101,6 +106,13 @@ func (s *Server) SetSyslogAndAlertServices(sysSvc *syslog.Service, alrtEng *aler
 func (s *Server) SetWiFiService(wSvc *wifi.Service) {
 	if wSvc != nil {
 		s.wifi = wSvc
+	}
+}
+
+// SetDNSService attaches the background DNS Query Visibility service.
+func (s *Server) SetDNSService(dSvc *dns.Service) {
+	if dSvc != nil {
+		s.dns = dSvc
 	}
 }
 
@@ -194,6 +206,10 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("POST /api/v1/wifi/recommendations/silence", s.policy.RequireAdmin(http.HandlerFunc(s.handleSilenceWiFiRecommendation)))
 	s.mux.Handle("DELETE /api/v1/wifi/recommendations/silence/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handleUnsilenceWiFiRecommendation)))
 	s.mux.Handle("POST /api/v1/wifi/roaming/setup", s.policy.RequireAdmin(http.HandlerFunc(s.handleSetupSSIDRoaming)))
+
+	// DNS Query Visibility & Analytics (PRD 0011)
+	s.mux.Handle("GET /api/v1/dns/analytics", s.policy.RequireRead(http.HandlerFunc(s.handleGetDNSAnalytics)))
+	s.mux.Handle("POST /api/v1/dns/logging", s.policy.RequireAdmin(http.HandlerFunc(s.handleSetDNSLogging)))
 
 	s.mux.Handle("POST /api/v1/geoip/download-free", s.policy.RequireAdmin(http.HandlerFunc(s.handleGeoIPDownloadFree)))
 	s.mux.Handle("POST /api/v1/geoip/upload", s.policy.RequireAdmin(http.HandlerFunc(s.handleGeoIPUpload)))

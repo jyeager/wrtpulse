@@ -46,6 +46,7 @@ import FullscreenOutlinedIcon from '@mui/icons-material/FullscreenOutlined';
 import FullscreenExitOutlinedIcon from '@mui/icons-material/FullscreenExitOutlined';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import TravelExploreOutlinedIcon from '@mui/icons-material/TravelExploreOutlined';
 
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -72,6 +73,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Traffic', path: '/traffic', icon: <QueryStatsOutlinedIcon /> },
   { label: 'VLANs', path: '/vlans', icon: <LanOutlinedIcon /> },
   { label: 'DHCP', path: '/dhcp', icon: <DnsOutlinedIcon /> },
+  { label: 'DNS', path: '/dns', icon: <TravelExploreOutlinedIcon /> },
   { label: 'Wi-Fi', path: '/wireless', icon: <WifiOutlinedIcon /> },
   { label: 'Logs', path: '/logs', icon: <ArticleOutlinedIcon />, primaryMobile: true },
   { label: 'Alerts', path: '/alerts', icon: <NotificationsOutlinedIcon /> },

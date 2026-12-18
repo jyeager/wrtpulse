@@ -67,6 +67,7 @@ type Service struct {
 	ssh      *collector.SSHAdapter
 	logger   *slog.Logger
 	onAlerts func(ctx context.Context, entries []store.SyslogEntry)
+	onDNS    func(ctx context.Context, entries []store.SyslogEntry)
 
 	ingestCh chan store.SyslogEntry
 
@@ -116,6 +117,11 @@ func NewService(s *store.Store, devSvc devices.DeviceActivityIngestor, logger *s
 // SetAlertCallback registers the Unified Alerting Engine hook invoked for each persisted log batch.
 func (svc *Service) SetAlertCallback(fn func(ctx context.Context, entries []store.SyslogEntry)) {
 	svc.onAlerts = fn
+}
+
+// SetDNSCallback registers the DNS Query Visibility hook invoked for each persisted syslog batch.
+func (svc *Service) SetDNSCallback(fn func(ctx context.Context, entries []store.SyslogEntry)) {
+	svc.onDNS = fn
 }
 
 // Start launches the batched writer, optional direct listener (OFF by default),
@@ -491,6 +497,11 @@ func (svc *Service) runBatchWriter(ctx context.Context) {
 			cp := make([]store.SyslogEntry, len(saved))
 			copy(cp, saved)
 			go svc.onAlerts(context.Background(), cp)
+		}
+		if svc.onDNS != nil {
+			cp := make([]store.SyslogEntry, len(saved))
+			copy(cp, saved)
+			go svc.onDNS(context.Background(), cp)
 		}
 		batch = batch[:0]
 	}

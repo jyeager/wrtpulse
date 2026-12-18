@@ -5,6 +5,7 @@ import { AuthProvider } from './context/AuthContext';
 import { AlertsPage } from './pages/AlertsPage';
 import { DevicesPage } from './pages/DevicesPage';
 import { DHCPPage } from './pages/DHCPPage';
+import { DNSPage } from './pages/DNSPage';
 import { ExternalConnectionsPage } from './pages/ExternalConnectionsPage';
 import { LoginPage } from './pages/LoginPage';
 import { LogsPage } from './pages/LogsPage';
@@ -30,6 +31,7 @@ export function AppRoutes() {
               <Route path="/nodes" element={<NodesPage />} />
               <Route path="/vlans" element={<VLANsPage />} />
               <Route path="/dhcp" element={<DHCPPage />} />
+              <Route path="/dns" element={<DNSPage />} />
               <Route path="/wireless" element={<WirelessPage />} />
               <Route path="/topology" element={<TopologyPage />} />
               <Route path="/devices" element={<DevicesPage />} />

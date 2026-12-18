@@ -35,6 +35,7 @@ Copy [`TEMPLATE.md`](TEMPLATE.md) when starting a new PRD.
 | `0008` | [Per-Device Historical Bandwidth Tracking & Router `nlbwmon` Integration (Epic)](0008-per-device-usage-tracking.md) | Implemented |
 | `0009` | [Interactive Traffic Analysis & Time-Window Explorer (Epic)](0009-traffic-analysis-explorer.md) | Implemented |
 | `0010` | [Wi-Fi Health, RF Advisor & 802.11r Roaming Analytics (Epic)](0010-wifi-health-rf-advisor-and-roaming.md) | Implemented |
+| `0011` | [DNS Query Visibility, Traffic & Top Domains (Epic)](0011-dns-query-visibility-and-analytics.md) | Implemented |
 
 ## Recommended Implementation Order
 
@@ -51,3 +52,4 @@ To avoid retrofitting auth/zone middleware across dozens of routes while respect
 9. **Phase 9 — PRD 0008 (Per-Device Historical Bandwidth Tracking & `nlbwmon` Integration):** Router-native `nlbwmon` detection & confirmed one-click OpenWRT install with automatic `iw`/`nf_conntrack` fallback, 30s background tiered per-device usage rollups, and unified historical + live device inspection graphs.
 10. **Phase 10 — PRD 0009 (Interactive Traffic Analysis & Time-Window Explorer):** Tiered historical flow rollups (`traffic_flow_metrics`), brush-to-zoom time-window explorer (`/traffic`), 7 cross-filterable top-level breakdowns (Devices, Destinations, Organizations/ASN, VLANs, Apps & Ports, Countries, Wi-Fi/Wired), and inline nested drill-downs.
 11. **Phase 11 — PRD 0010 (Wi-Fi Health, RF Advisor & 802.11r Roaming Analytics):** 60s batched RF telemetry (`wifi_radio_metrics`) & hardware channel discovery, automatic AP-to-AP roaming log (`wifi_roaming_events`) with `hostapd` syslog-correlated `802.11r FT` vs `Standard` roam detection, per-SSID 802.11r/k/v status & one-click SSH roaming setup, two-pass `iw dev` + `iwinfo scan` neighbor & Own-AP RF Visibility matrix, interactive 2.4/5 GHz RF Channel Spectrum chart, joint whole-network 2.4/5 GHz channel optimizer (with 802.11s mesh lockstep & inter-AP RSSI weighting), TX power & 802.11r/k/v advisor, and persistent recommendation silencing (`wifi_silenced_recommendations`).
+12. **Phase 12 — PRD 0011 (DNS Query Visibility, Traffic & Top Domains):** Real-time `dnsmasq` syslog query/outcome parser (`dns_queries`, 7d retention), one-click OpenWRT `logqueries` enable/disable over SSH, and `/dns` visibility dashboard with KPIs, DNS traffic chart, cross-filterable top domains/clients/blocked domains, query types/upstreams, and live searchable query log.

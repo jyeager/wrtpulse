@@ -1184,6 +1184,92 @@ export interface WiFiHealthResponse {
   last_scan_at?: string;
 }
 
+export interface DNSQueryRecord {
+  id: number;
+  queried_at: string;
+  node_id?: string;
+  node_name?: string;
+  client_ip: string;
+  device_id?: string;
+  device_name?: string;
+  domain: string;
+  query_type: string;
+  action: 'forwarded' | 'cached' | 'blocked' | 'nxdomain' | 'local' | 'unknown';
+  upstream?: string;
+  answer?: string;
+}
+
+export interface DNSTimeBucket {
+  bucket_ts: string;
+  total: number;
+  forwarded: number;
+  cached: number;
+  blocked: number;
+  nxdomain: number;
+}
+
+export interface DNSDomainStat {
+  domain: string;
+  count: number;
+  unique_clients: number;
+  cached_count: number;
+  blocked_count: number;
+  nxdomain_count: number;
+}
+
+export interface DNSClientStat {
+  client_ip: string;
+  device_id?: string;
+  device_name?: string;
+  count: number;
+  unique_domains: number;
+  blocked_count: number;
+}
+
+export interface DNSKeyCount {
+  key: string;
+  count: number;
+}
+
+export interface DNSAnalyticsSummary {
+  total_queries: number;
+  unique_domains: number;
+  unique_clients: number;
+  cached_count: number;
+  forwarded_count: number;
+  blocked_count: number;
+  nxdomain_count: number;
+  local_count: number;
+  cache_hit_pct: number;
+  blocked_pct: number;
+}
+
+export interface NodeDNSLoggingStatus {
+  node_id: string;
+  node_name: string;
+  role: string;
+  has_dhcp: boolean;
+  log_queries: boolean;
+  reachable: boolean;
+  error?: string;
+}
+
+export interface DNSAnalyticsResponse {
+  range: string;
+  generated_at: string;
+  analytics: {
+    summary: DNSAnalyticsSummary;
+    series: DNSTimeBucket[];
+    top_domains: DNSDomainStat[];
+    top_blocked: DNSDomainStat[];
+    top_clients: DNSClientStat[];
+    query_types: DNSKeyCount[];
+    upstreams: DNSKeyCount[];
+    recent_queries: DNSQueryRecord[];
+  };
+  nodes: NodeDNSLoggingStatus[];
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -1634,6 +1720,30 @@ export const api = {
         body: JSON.stringify({ ssid }),
       },
     ),
+  getDNSAnalytics: (params: {
+    range?: string;
+    q?: string;
+    domain?: string;
+    client_ip?: string;
+    qtype?: string;
+    action?: string;
+    limit?: number;
+  }) => {
+    const sp = new URLSearchParams();
+    if (params.range) sp.set('range', params.range);
+    if (params.q) sp.set('q', params.q);
+    if (params.domain) sp.set('domain', params.domain);
+    if (params.client_ip) sp.set('client_ip', params.client_ip);
+    if (params.qtype) sp.set('qtype', params.qtype);
+    if (params.action) sp.set('action', params.action);
+    if (params.limit) sp.set('limit', String(params.limit));
+    return request<DNSAnalyticsResponse>(`/api/v1/dns/analytics?${sp.toString()}`);
+  },
+  setDNSLogging: (nodeId: string, enabled: boolean) =>
+    request<{ ok: boolean; status: NodeDNSLoggingStatus }>('/api/v1/dns/logging', {
+      method: 'POST',
+      body: JSON.stringify({ node_id: nodeId, enabled }),
+    }),
   getNodeMetrics: (id: string, range = '24h') =>
     request<NodeMetricsDetail>(`/api/v1/metrics/nodes/${encodeURIComponent(id)}?range=${encodeURIComponent(range)}`),
   getGeoIPStatus: () => request<GeoIPStatus>('/api/v1/geoip/status'),
