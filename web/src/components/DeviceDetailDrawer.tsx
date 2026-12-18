@@ -107,11 +107,18 @@ function formatAddressMode(mode: string, ipVersion?: number): string {
 interface DeviceDetailDrawerProps {
   deviceId: string | null;
   vlanColorMap?: Map<number, string>;
+  watchSuggestionReasons?: string[];
   onClose: () => void;
   onChanged: () => void;
 }
 
-export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged }: DeviceDetailDrawerProps) {
+export function DeviceDetailDrawer({
+  deviceId,
+  vlanColorMap,
+  watchSuggestionReasons,
+  onClose,
+  onChanged,
+}: DeviceDetailDrawerProps) {
   const { auth } = useAuth();
   const navigate = useNavigate();
   const theme = useTheme();
@@ -128,6 +135,7 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
   const [notes, setNotes] = useState('');
   const [managementURL, setManagementURL] = useState('');
   const [archiveExempt, setArchiveExempt] = useState(false);
+  const [watched, setWatched] = useState(false);
 
   // Live traffic SSE stream
   const [samples, setSamples] = useState<TrafficSample[]>([]);
@@ -170,6 +178,7 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
         setNotes(res.device.notes ?? '');
         setManagementURL(res.device.management_url ?? '');
         setArchiveExempt(res.device.archive_exempt);
+        setWatched(Boolean(res.device.watched));
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof ApiError ? err.message : 'Failed to load device details');
@@ -231,6 +240,7 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
         notes,
         management_url: managementURL,
         archive_exempt: archiveExempt,
+        watched,
       });
       setDevice(updated);
       onChanged();
@@ -250,6 +260,37 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
       onChanged();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to update archive status');
+    }
+  };
+
+  const handleQuickWatchToggle = async (nextWatched: boolean) => {
+    if (!device) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await api.patchDevice(device.id, { watched: nextWatched });
+      setDevice(updated);
+      setWatched(Boolean(updated.watched));
+      onChanged();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to update watched status');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDismissWatchSuggestion = async () => {
+    if (!device) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await api.patchDevice(device.id, { watch_suggestion_dismissed: true });
+      setDevice(updated);
+      onChanged();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to dismiss watch suggestion');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -478,6 +519,40 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
               {error}
             </Alert>
           )}
+
+          {watchSuggestionReasons &&
+            watchSuggestionReasons.length > 0 &&
+            !device.watched &&
+            !device.watch_suggestion_dismissed && (
+              <Alert
+                severity="info"
+                action={
+                  canEdit ? (
+                    <Stack direction="row" spacing={0.75} alignItems="center">
+                      <Button
+                        size="small"
+                        variant="contained"
+                        disabled={saving}
+                        onClick={() => void handleQuickWatchToggle(true)}
+                      >
+                        Watch
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        color="inherit"
+                        disabled={saving}
+                        onClick={() => void handleDismissWatchSuggestion()}
+                      >
+                        Dismiss
+                      </Button>
+                    </Stack>
+                  ) : undefined
+                }
+              >
+                <strong>Suggested to Watch:</strong> {watchSuggestionReasons.join(' · ')}
+              </Alert>
+            )}
 
           {/* Action Buttons */}
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
@@ -974,6 +1049,28 @@ export function DeviceDetailDrawer({ deviceId, vlanColorMap, onClose, onChanged 
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                   />
+                </Grid>
+                <Grid size={{ xs: 12 }}>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'flex-start', sm: 'center' }} flexWrap="wrap">
+                    <FormControlLabel
+                      control={
+                        <Switch
+                          checked={watched}
+                          disabled={!canEdit}
+                          onChange={(e) => setWatched(e.target.checked)}
+                        />
+                      }
+                      label="Watch Device (monitor on Overview widget & alert if offline for > 5m)"
+                    />
+                    {watchSuggestionReasons &&
+                      watchSuggestionReasons.length > 0 &&
+                      !device.watched &&
+                      !device.watch_suggestion_dismissed && (
+                        <Typography variant="caption" color="info.main" sx={{ fontWeight: 500 }}>
+                          Suggested because: {watchSuggestionReasons.join(' · ')}
+                        </Typography>
+                      )}
+                  </Stack>
                 </Grid>
                 <Grid size={{ xs: 12 }}>
                   <FormControlLabel

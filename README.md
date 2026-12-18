@@ -17,6 +17,7 @@ Self-hosted OpenWRT network monitoring dashboard, topology visualizer, syslog ex
 - **DNS Query Visibility & Connection Map Enrichment (`PRD 0011`):** Real-time `dnsmasq` query/outcome analytics (`/dns`), one-click OpenWRT `logqueries` setup, top queried/blocked domains, client lookup volume, cache hit rate, Top DNS Domains dashboard tile, and forward DNS domain enrichment on the Live Connections Map.
 - **OpenWRT Firmware Update Tracker & Alerting (`PRD 0012`):** Periodic + on-demand comparison against official OpenWRT stable releases with Firmware Selector links on `/nodes` and the Overview Node Health tile, plus built-in multi-channel firmware update alerts.
 - **Scheduled & On-Demand WAN Speed Tests (`PRD 0013`):** Zero-dependency native Go multi-stream WAN download/upload/ping/jitter benchmarks (`/speedtest`), configurable periodic schedule, 90-day history charts, and a customizable WAN Speed Test dashboard widget.
+- **Watched Devices & Offline Alerting (`PRD 0014`):** Mark critical hosts directly on `/devices` or in the Device Drawer, get smart watch suggestions for servers/hubs/wired devices, monitor live status in the Watched Devices dashboard tile, and receive automatic offline/recovery alerts.
 
 ## Quick Install (Linux Docker)
 
@@ -62,7 +63,7 @@ The updater automatically:
 ## Documentation
 
 - **[Architecture Plan](docs/architecture.md)**
-- **[PRDs (`0001`–`0013`)](docs/prd/README.md)**
+- **[PRDs (`0001`–`0014`)](docs/prd/README.md)**
 
 ## License
 

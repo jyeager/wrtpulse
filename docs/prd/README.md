@@ -38,6 +38,7 @@ Copy [`TEMPLATE.md`](TEMPLATE.md) when starting a new PRD.
 | `0011` | [DNS Query Visibility, Traffic & Top Domains (Epic)](0011-dns-query-visibility-and-analytics.md) | Implemented |
 | `0012` | [OpenWRT Firmware Update Tracker & Alerting](0012-openwrt-firmware-update-tracker.md) | Implemented |
 | `0013` | [Scheduled & On-Demand WAN Speed Tests](0013-wan-speed-tests.md) | Implemented |
+| `0014` | [Watched Devices, Suggestions & Offline Alerting](0014-watched-devices-and-offline-alerts.md) | Implemented |
 
 ## Recommended Implementation Order
 
@@ -57,3 +58,4 @@ To avoid retrofitting auth/zone middleware across dozens of routes while respect
 12. **Phase 12 — PRD 0011 (DNS Query Visibility, Traffic & Top Domains):** Real-time `dnsmasq` syslog query/outcome parser (`dns_queries`, 7d retention), one-click OpenWRT `logqueries` enable/disable over SSH, and `/dns` visibility dashboard with KPIs, DNS traffic chart, cross-filterable top domains/clients/blocked domains, query types/upstreams, and live searchable query log.
 13. **Phase 13 — PRD 0012 (OpenWRT Firmware Update Tracker & Alerting):** Automatic 12h + on-demand OpenWRT stable release checks (`sysupgrade.openwrt.org`), per-node Firmware Selector badges on `/nodes` and the Overview Node Health tile, and built-in `OpenWRT Firmware Update Available` alerting with auto-recovery.
 14. **Phase 14 — PRD 0013 (Scheduled & On-Demand WAN Speed Tests):** Zero-dependency native Go multi-stream WAN download/upload/ping/jitter benchmarks (`wan_speed_tests`, 90d retention), configurable schedule (`1h`–`24h`), `/speedtest` history & charts page, and customizable **WAN Speed Test** Overview dashboard tile.
+15. **Phase 15 — PRD 0014 (Watched Devices, Suggestions & Offline Alerting):** Per-device `watched` flag (`devices.watched`, auto-archive exempt), one-click watch controls on `/devices` and the Device Detail Drawer, ranked infrastructure watch suggestions (`/api/v1/devices/watch-suggestions`), built-in `Watched Device Offline` alerting with auto-recovery, and customizable **Watched Devices** Overview dashboard tile.

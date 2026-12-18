@@ -628,6 +628,8 @@ export interface ConnectedDevice {
   management_url?: string;
   status: 'online' | 'offline' | 'archived';
   archive_exempt: boolean;
+  watched?: boolean;
+  watch_suggestion_dismissed?: boolean;
   first_seen_at: string;
   last_seen_at: string;
   archived_at?: string;
@@ -654,6 +656,7 @@ export interface DeviceSettings {
   traffic_poll_sec: number;
   auto_update_oui?: boolean;
   oui_update_days?: number;
+  watch_keywords?: string[];
   updated_at?: string;
 }
 
@@ -1332,6 +1335,12 @@ export interface SpeedTestHistoryResponse {
   schedule: SpeedTestScheduleConfig;
 }
 
+export interface WatchedDeviceSuggestion {
+  device: ConnectedDevice;
+  score: number;
+  reasons: string[];
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -1683,6 +1692,8 @@ export const api = {
       notes?: string;
       management_url?: string;
       archive_exempt?: boolean;
+      watched?: boolean;
+      watch_suggestion_dismissed?: boolean;
       action?: 'archive' | 'unarchive';
     },
   ) =>
@@ -1809,6 +1820,8 @@ export const api = {
   getFirmwareStatus: () => request<FirmwareStatusResponse>('/api/v1/firmware/status'),
   checkFirmwareUpdates: () =>
     request<FirmwareStatusResponse>('/api/v1/firmware/check', { method: 'POST' }),
+  getWatchSuggestions: (limit = 8) =>
+    request<{ suggestions: WatchedDeviceSuggestion[] }>(`/api/v1/devices/watch-suggestions?limit=${limit}`),
   getSpeedTestHistory: (range = '7d') =>
     request<SpeedTestHistoryResponse>(`/api/v1/speedtest/history?range=${encodeURIComponent(range)}`),
   runSpeedTest: (range = '7d') =>

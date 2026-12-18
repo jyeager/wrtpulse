@@ -440,6 +440,45 @@ func (e *Engine) evaluateUnifiedRules(ctx context.Context) {
 					}
 					e.FireOrUpdate(ctx, rule, scope, fmt.Sprintf("New Device: %s", d.DisplayName), fmt.Sprintf("First seen on network (%s).", mac), "", map[string]any{"device_id": d.ID}, now)
 				}
+			} else if trigger == "watched_device_offline" {
+				offlineMin := intFromMap(rule.Condition, "offline_minutes", 5)
+				if offlineMin < 1 {
+					offlineMin = 5
+				}
+				threshold := time.Duration(offlineMin) * time.Minute
+				watchedDevs, _, wErr := e.store.ListDevices(ctx, store.DeviceFilter{IncludeArchived: false, WatchedOnly: true})
+				if wErr != nil {
+					continue
+				}
+				for _, d := range watchedDevs {
+					scope := "watched-dev:" + d.ID
+					if d.Status == "offline" && !d.LastSeenAt.IsZero() && now.Sub(d.LastSeenAt) >= threshold {
+						downFor := now.Sub(d.LastSeenAt).Round(time.Minute)
+						ipInfo := ""
+						nodeName := ""
+						if len(d.Interfaces) > 0 {
+							nodeName = d.Interfaces[0].NodeName
+							if len(d.Interfaces[0].Addresses) > 0 {
+								ipInfo = " (" + d.Interfaces[0].Addresses[0].IPAddress + ")"
+							}
+						}
+						e.FireOrUpdate(
+							ctx, rule, scope,
+							fmt.Sprintf("Watched Device Offline: %s", d.DisplayName),
+							fmt.Sprintf("Watched device %s%s has been offline for %s (last seen %s).", d.DisplayName, ipInfo, downFor, d.LastSeenAt.Format(time.RFC822)),
+							nodeName,
+							map[string]any{"device_id": d.ID, "offline_minutes": int(downFor.Minutes())},
+							now,
+						)
+					} else if d.Status == "online" {
+						e.ResolveIfActive(
+							ctx, rule, scope,
+							fmt.Sprintf("Watched Device Back Online: %s", d.DisplayName),
+							fmt.Sprintf("Watched device %s is back online.", d.DisplayName),
+							"", now,
+						)
+					}
+				}
 			}
 		}
 	}

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Alert,
   Box,
@@ -100,7 +100,16 @@ const DDNS_PROVIDERS = [
 export function SettingsPage() {
   const { auth, refreshAuth } = useAuth();
   const navigate = useNavigate();
-  const [tab, setTab] = useState(0);
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState(() => {
+    const t = searchParams.get('tab');
+    if (t === 'devices') return 4;
+    if (t === 'metrics') return 5;
+    if (t === 'syslog') return 6;
+    if (t === 'backup') return 7;
+    const n = t ? Number.parseInt(t, 10) : NaN;
+    return Number.isFinite(n) && n >= 0 && n <= 7 ? n : 0;
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -182,6 +191,13 @@ export function SettingsPage() {
   const [verifying, setVerifying] = useState(false);
 
   // Devices & Offline MAC OUI state (PRD 0002)
+  const DEFAULT_WATCH_KEYWORDS = [
+    'nas', 'synology', 'unraid', 'proxmox', 'truenas', 'pihole', 'pi-hole', 'adguard',
+    'homeassistant', 'home-assistant', 'hass', 'nvr', 'ups', 'plex', 'jellyfin',
+    'server', 'raspberry', 'rpi', 'hub', 'bridge', 'switch', 'wrtpulse', 'docker',
+    'k8s', 'camera', 'cam', 'ring', 'nest', 'hue', 'lutron', 'ecobee', 'printer',
+    'simplisafe',
+  ];
   const [devSettings, setDevSettings] = useState<DeviceSettings>({
     sync_interval_sec: 300,
     archive_after_days: 30,
@@ -189,7 +205,9 @@ export function SettingsPage() {
     traffic_poll_sec: 2,
     auto_update_oui: false,
     oui_update_days: 30,
+    watch_keywords: DEFAULT_WATCH_KEYWORDS,
   });
+  const [newWatchKeyword, setNewWatchKeyword] = useState('');
   const [savingDevSettings, setSavingDevSettings] = useState(false);
   const [ouiStatus, setOuiStatus] = useState<OUIStatus | null>(null);
   const [updatingOUI, setUpdatingOUI] = useState(false);
@@ -1718,6 +1736,87 @@ export function SettingsPage() {
                           value={devSettings.traffic_poll_sec}
                           onChange={(e) => setDevSettings({ ...devSettings, traffic_poll_sec: Number(e.target.value) })}
                         />
+                        <Divider />
+                        <Box>
+                          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 0.75 }}>
+                            <Typography variant="subtitle2" fontWeight={700}>
+                              Watched Device Suggestion Keywords
+                            </Typography>
+                            <Button
+                              size="small"
+                              onClick={() =>
+                                setDevSettings({
+                                  ...devSettings,
+                                  watch_keywords: [...DEFAULT_WATCH_KEYWORDS],
+                                })
+                              }
+                            >
+                              Reset Defaults
+                            </Button>
+                          </Stack>
+                          <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>
+                            Matched against device name, custom name, hostname, notes, and MAC manufacturer (OUI) to suggest critical devices to watch.
+                          </Typography>
+                          <Stack direction="row" spacing={1} sx={{ mb: 1.25 }}>
+                            <TextField
+                              size="small"
+                              fullWidth
+                              placeholder="Add keyword or vendor (e.g. simplisafe, ubiquiti, qnap)"
+                              value={newWatchKeyword}
+                              onChange={(e) => setNewWatchKeyword(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  const parts = newWatchKeyword
+                                    .split(',')
+                                    .map((s) => s.trim().toLowerCase())
+                                    .filter(Boolean);
+                                  if (parts.length > 0) {
+                                    const cur = devSettings.watch_keywords ?? [];
+                                    const next = Array.from(new Set([...cur, ...parts]));
+                                    setDevSettings({ ...devSettings, watch_keywords: next });
+                                    setNewWatchKeyword('');
+                                  }
+                                }
+                              }}
+                            />
+                            <Button
+                              variant="outlined"
+                              onClick={() => {
+                                const parts = newWatchKeyword
+                                  .split(',')
+                                  .map((s) => s.trim().toLowerCase())
+                                  .filter(Boolean);
+                                if (parts.length > 0) {
+                                  const cur = devSettings.watch_keywords ?? [];
+                                  const next = Array.from(new Set([...cur, ...parts]));
+                                  setDevSettings({ ...devSettings, watch_keywords: next });
+                                  setNewWatchKeyword('');
+                                }
+                              }}
+                            >
+                              Add
+                            </Button>
+                          </Stack>
+                          <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                            {(devSettings.watch_keywords ?? DEFAULT_WATCH_KEYWORDS).map((kw) => (
+                              <Chip
+                                key={kw}
+                                size="small"
+                                variant="outlined"
+                                label={kw}
+                                onDelete={() =>
+                                  setDevSettings({
+                                    ...devSettings,
+                                    watch_keywords: (devSettings.watch_keywords ?? DEFAULT_WATCH_KEYWORDS).filter(
+                                      (k) => k !== kw,
+                                    ),
+                                  })
+                                }
+                              />
+                            ))}
+                          </Stack>
+                        </Box>
                         <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
                           <Button variant="contained" onClick={handleSaveDevSettings} disabled={savingDevSettings}>
                             {savingDevSettings ? 'Saving…' : 'Save Device Settings'}

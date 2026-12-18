@@ -9,6 +9,7 @@ import {
   Checkbox,
   Chip,
   CircularProgress,
+  Collapse,
   FormControl,
   FormControlLabel,
   Grid2 as Grid,
@@ -35,6 +36,13 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import MergeTypeOutlinedIcon from '@mui/icons-material/MergeTypeOutlined';
 import HubOutlinedIcon from '@mui/icons-material/HubOutlined';
 import LoginOutlinedIcon from '@mui/icons-material/LoginOutlined';
+import VisibilityIcon from '@mui/icons-material/Visibility';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import CloseIcon from '@mui/icons-material/Close';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import ExpandLessIcon from '@mui/icons-material/ExpandLess';
+import FilterListOutlinedIcon from '@mui/icons-material/FilterListOutlined';
+import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import WifiOutlinedIcon from '@mui/icons-material/WifiOutlined';
 import SettingsEthernetOutlinedIcon from '@mui/icons-material/SettingsEthernetOutlined';
 import ClearAllOutlinedIcon from '@mui/icons-material/ClearAllOutlined';
@@ -47,6 +55,7 @@ import {
   DeviceMergeSuggestion,
   OpenWRTNode,
   VLAN,
+  WatchedDeviceSuggestion,
   WirelessVIF,
 } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -95,6 +104,7 @@ export function DevicesPage() {
   const categoryFilter = searchParams.get('category') ?? '';
   const randomizedOnly = searchParams.get('randomized_mac') === '1';
   const multiMacOnly = searchParams.get('multi_mac') === '1';
+  const watchedOnly = searchParams.get('watched') === '1';
   const activeWindow = searchParams.get('last_seen_after') ?? '';
   const sortField = searchParams.get('sort') ?? 'last_seen';
   const sortOrder = (searchParams.get('order') === 'asc' ? 'asc' : 'desc') as 'asc' | 'desc';
@@ -102,6 +112,49 @@ export function DevicesPage() {
   const [devices, setDevices] = useState<ConnectedDevice[]>([]);
   const [archivedCount, setArchivedCount] = useState(0);
   const [suggestions, setSuggestions] = useState<DeviceMergeSuggestion[]>([]);
+  const [watchSuggestions, setWatchSuggestions] = useState<WatchedDeviceSuggestion[]>([]);
+  const [togglingWatchID, setTogglingWatchID] = useState<string | null>(null);
+  const [mergeOpen, setMergeOpen] = useState<boolean>(() => {
+    try {
+      const v = window.localStorage.getItem('wrtpulse_devices_merge_open');
+      return v === null ? true : v === '1';
+    } catch {
+      return true;
+    }
+  });
+  const [watchOpen, setWatchOpen] = useState<boolean>(() => {
+    try {
+      const v = window.localStorage.getItem('wrtpulse_devices_watch_open');
+      return v === null ? true : v === '1';
+    } catch {
+      return true;
+    }
+  });
+  const [reviewMerge, setReviewMerge] = useState<DeviceMergeSuggestion | null>(null);
+
+  const toggleMergeOpen = () => {
+    setMergeOpen((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('wrtpulse_devices_merge_open', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const toggleWatchOpen = () => {
+    setWatchOpen((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('wrtpulse_devices_watch_open', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
   const [nodes, setNodes] = useState<OpenWRTNode[]>([]);
   const [vlans, setVlans] = useState<VLAN[]>([]);
   const [vifs, setVifs] = useState<WirelessVIF[]>([]);
@@ -133,6 +186,7 @@ export function DevicesPage() {
   };
 
   const clearFilters = () => {
+    setReviewMerge(null);
     setSearchParams(new URLSearchParams(), { replace: true });
   };
 
@@ -175,6 +229,10 @@ export function DevicesPage() {
         .listMergeSuggestions()
         .then(setSuggestions)
         .catch(() => {});
+      void api
+        .getWatchSuggestions(6)
+        .then((r) => setWatchSuggestions(r.suggestions ?? []))
+        .catch(() => {});
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to load connected devices');
     } finally {
@@ -189,6 +247,33 @@ export function DevicesPage() {
   useEffect(() => {
     void loadDevices();
   }, [loadDevices]);
+
+  const handleToggleWatched = async (dev: ConnectedDevice, nextWatched?: boolean) => {
+    const target = nextWatched !== undefined ? nextWatched : !dev.watched;
+    setTogglingWatchID(dev.id);
+    try {
+      await api.patchDevice(dev.id, { watched: target });
+      setToast(target ? `Watching ${dev.display_name} (offline alerts enabled).` : `Stopped watching ${dev.display_name}.`);
+      await loadDevices();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to update watched status');
+    } finally {
+      setTogglingWatchID(null);
+    }
+  };
+
+  const handleDeclineWatchSuggestion = async (dev: ConnectedDevice) => {
+    setTogglingWatchID(dev.id);
+    try {
+      await api.patchDevice(dev.id, { watch_suggestion_dismissed: true });
+      setWatchSuggestions((prev) => prev.filter((s) => s.device.id !== dev.id));
+      setToast(`Declined watch suggestion for ${dev.display_name}.`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to decline suggestion');
+    } finally {
+      setTogglingWatchID(null);
+    }
+  };
 
   const uniqueVLANs = useMemo(() => {
     const map = new Map<number, string>();
@@ -248,6 +333,12 @@ export function DevicesPage() {
       setError(err instanceof ApiError ? err.message : 'Merge failed');
     }
   };
+
+  const displayedDevices = useMemo(() => {
+    if (!reviewMerge) return devices;
+    const ids = new Set([reviewMerge.device_a_id, reviewMerge.device_b_id]);
+    return devices.filter((d) => ids.has(d.id));
+  }, [devices, reviewMerge]);
 
   const handleAcceptSuggestion = async (s: DeviceMergeSuggestion) => {
     try {
@@ -334,29 +425,247 @@ export function DevicesPage() {
         </Alert>
       )}
 
-      {/* Safe Merge Suggestions */}
-      {canEdit && suggestions.length > 0 && (
-        <Stack spacing={1}>
-          {suggestions.slice(0, 3).map((s) => (
-            <Alert
-              key={s.id}
-              severity="info"
-              icon={<MergeTypeOutlinedIcon />}
-              action={
-                <Stack direction="row" spacing={1}>
-                  <Button size="small" variant="contained" onClick={() => handleAcceptSuggestion(s)}>
-                    Merge
-                  </Button>
-                  <Button size="small" color="inherit" onClick={() => handleDismissSuggestion(s.id)}>
-                    Dismiss
-                  </Button>
+      {/* Suggested Merges & Suggested Devices to Watch (side-by-side at top, collapsible & consistent) */}
+      {(suggestions.length > 0 || (watchSuggestions.length > 0 && !watchedOnly)) && (
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns:
+              suggestions.length > 0 && watchSuggestions.length > 0 && !watchedOnly
+                ? { xs: '1fr', lg: 'repeat(2, 1fr)' }
+                : '1fr',
+            gap: 2,
+            alignItems: 'start',
+          }}
+        >
+          {suggestions.length > 0 && (
+            <Card variant="outlined">
+              <CardContent sx={{ py: 1.25, '&:last-child': { pb: mergeOpen ? 1.5 : 1.25 } }}>
+                <Stack
+                  direction="row"
+                  justifyContent="space-between"
+                  alignItems="center"
+                  spacing={1}
+                  onClick={toggleMergeOpen}
+                  sx={{ cursor: 'pointer', userSelect: 'none' }}
+                >
+                  <Stack direction="row" spacing={0.75} alignItems="center">
+                    <MergeTypeOutlinedIcon fontSize="small" color="primary" />
+                    <Typography variant="subtitle2" fontWeight={700}>
+                      Suggested Merges
+                    </Typography>
+                    <Chip size="small" variant="outlined" label={suggestions.length} sx={{ height: 20, fontSize: 11 }} />
+                  </Stack>
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <Typography variant="caption" color="text.secondary" sx={{ display: { xs: 'none', sm: 'block' } }}>
+                      {mergeOpen ? 'Review before merging' : 'Click to expand'}
+                    </Typography>
+                    <IconButton size="small" aria-label={mergeOpen ? 'Collapse merge suggestions' : 'Expand merge suggestions'}>
+                      {mergeOpen ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
+                    </IconButton>
+                  </Stack>
                 </Stack>
-              }
-            >
-              <strong>Suggested Merge:</strong> {s.device_a_name} + {s.device_b_name} — {s.reason}
-            </Alert>
-          ))}
-        </Stack>
+
+                <Collapse in={mergeOpen} timeout="auto" unmountOnExit>
+                  <Box
+                    sx={{
+                      mt: 1.25,
+                      display: 'grid',
+                      gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)' },
+                      gap: 1.25,
+                    }}
+                  >
+                    {suggestions.map((s) => {
+                      const isReviewing = reviewMerge?.id === s.id;
+                      return (
+                        <Box
+                          key={s.id}
+                          sx={{
+                            p: 1.25,
+                            borderRadius: 2,
+                            border: 1,
+                            borderColor: isReviewing ? 'primary.main' : 'divider',
+                            bgcolor: isReviewing ? 'action.selected' : 'transparent',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'space-between',
+                            gap: 1,
+                          }}
+                        >
+                          <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
+                            <Box sx={{ minWidth: 0 }}>
+                              <Typography variant="body2" fontWeight={700} noWrap>
+                                {s.device_a_name} + {s.device_b_name}
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary" display="block" sx={{ lineHeight: 1.4, mt: 0.25 }}>
+                                {s.reason}
+                              </Typography>
+                            </Box>
+                            {canEdit && (
+                              <Tooltip title="Dismiss suggestion">
+                                <IconButton
+                                  size="small"
+                                  onClick={() => {
+                                    if (reviewMerge?.id === s.id) setReviewMerge(null);
+                                    void handleDismissSuggestion(s.id);
+                                  }}
+                                  aria-label={`Dismiss merge suggestion for ${s.device_a_name} and ${s.device_b_name}`}
+                                  sx={{ mt: -0.25, mr: -0.25, flexShrink: 0 }}
+                                >
+                                  <CloseIcon fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+                            )}
+                          </Stack>
+
+                          <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
+                            <Button
+                              size="small"
+                              variant={isReviewing ? 'contained' : 'outlined'}
+                              color={isReviewing ? 'info' : 'inherit'}
+                              startIcon={<FilterListOutlinedIcon fontSize="small" />}
+                              onClick={() => setReviewMerge(isReviewing ? null : s)}
+                            >
+                              {isReviewing ? 'Clear Filter' : 'Review Devices'}
+                            </Button>
+                            {canEdit && (
+                              <Button
+                                size="small"
+                                variant="contained"
+                                onClick={() => {
+                                  if (reviewMerge?.id === s.id) setReviewMerge(null);
+                                  void handleAcceptSuggestion(s);
+                                }}
+                              >
+                                Merge
+                              </Button>
+                            )}
+                          </Stack>
+                        </Box>
+                      );
+                    })}
+                  </Box>
+                </Collapse>
+              </CardContent>
+            </Card>
+          )}
+
+          {watchSuggestions.length > 0 && !watchedOnly && (
+            <Card variant="outlined">
+              <CardContent sx={{ py: 1.25, '&:last-child': { pb: watchOpen ? 1.5 : 1.25 } }}>
+                <Stack
+                  direction="row"
+                  justifyContent="space-between"
+                  alignItems="center"
+                  spacing={1}
+                  onClick={toggleWatchOpen}
+                  sx={{ cursor: 'pointer', userSelect: 'none' }}
+                >
+                  <Stack direction="row" spacing={0.75} alignItems="center">
+                    <VisibilityOutlinedIcon fontSize="small" color="primary" />
+                    <Typography variant="subtitle2" fontWeight={700}>
+                      Suggested Devices to Watch
+                    </Typography>
+                    <Chip size="small" variant="outlined" label={watchSuggestions.length} sx={{ height: 20, fontSize: 11 }} />
+                  </Stack>
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <Tooltip title="Configure watched-device suggestion keywords">
+                      <Button
+                        size="small"
+                        variant="text"
+                        startIcon={<SettingsOutlinedIcon fontSize="small" />}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          navigate('/settings?tab=devices');
+                        }}
+                        sx={{ textTransform: 'none', minWidth: 0, px: 1 }}
+                      >
+                        Configure
+                      </Button>
+                    </Tooltip>
+                    <IconButton size="small" aria-label={watchOpen ? 'Collapse watch suggestions' : 'Expand watch suggestions'}>
+                      {watchOpen ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
+                    </IconButton>
+                  </Stack>
+                </Stack>
+
+                <Collapse in={watchOpen} timeout="auto" unmountOnExit>
+                  <Box
+                    sx={{
+                      mt: 1.25,
+                      display: 'grid',
+                      gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)' },
+                      gap: 1.25,
+                    }}
+                  >
+                    {watchSuggestions.map((s) => (
+                      <Box
+                        key={s.device.id}
+                        onClick={() => setDetailDeviceID(s.device.id)}
+                        sx={{
+                          p: 1.25,
+                          borderRadius: 2,
+                          border: 1,
+                          borderColor: 'divider',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'flex-start',
+                          justifyContent: 'space-between',
+                          gap: 1,
+                          transition: 'border-color 120ms ease, background-color 120ms ease',
+                          '&:hover': {
+                            borderColor: 'primary.main',
+                            bgcolor: 'action.hover',
+                          },
+                        }}
+                      >
+                        <Box sx={{ minWidth: 0 }}>
+                          <Stack direction="row" spacing={0.75} alignItems="center" sx={{ mb: 0.25 }}>
+                            <Box
+                              sx={{
+                                width: 7,
+                                height: 7,
+                                borderRadius: '50%',
+                                bgcolor: s.device.status === 'online' ? 'success.main' : 'text.disabled',
+                                flexShrink: 0,
+                              }}
+                            />
+                            <Typography variant="body2" fontWeight={700} noWrap>
+                              {s.device.display_name}
+                            </Typography>
+                          </Stack>
+                          <Typography variant="caption" color="text.secondary" display="block" sx={{ lineHeight: 1.4 }}>
+                            {s.reasons.join(' · ')}
+                          </Typography>
+                        </Box>
+                        {canEdit && (
+                          <Tooltip title="Dismiss suggestion">
+                            <IconButton
+                              size="small"
+                              disabled={togglingWatchID === s.device.id}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleDeclineWatchSuggestion(s.device);
+                              }}
+                              aria-label={`Dismiss watch suggestion for ${s.device.display_name}`}
+                              sx={{ mt: -0.25, mr: -0.25, flexShrink: 0 }}
+                            >
+                              {togglingWatchID === s.device.id ? (
+                                <CircularProgress size={14} />
+                              ) : (
+                                <CloseIcon fontSize="small" />
+                              )}
+                            </IconButton>
+                          </Tooltip>
+                        )}
+                      </Box>
+                    ))}
+                  </Box>
+                </Collapse>
+              </CardContent>
+            </Card>
+          )}
+        </Box>
       )}
 
       {/* Multi-Criteria Search & Filter Bar */}
@@ -369,7 +678,8 @@ export function DevicesPage() {
                   size="small"
                   fullWidth
                   label="Search name, MAC, IP, vendor, SSID, notes"
-                  value={q}
+                  value={reviewMerge ? `${reviewMerge.device_a_name || reviewMerge.device_a_id}, ${reviewMerge.device_b_name || reviewMerge.device_b_id}` : q}
+                  disabled={Boolean(reviewMerge)}
                   onChange={(e) => updateParam('q', e.target.value)}
                 />
               </Grid>
@@ -499,6 +809,14 @@ export function DevicesPage() {
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
               <Chip
                 size="small"
+                icon={<VisibilityOutlinedIcon fontSize="small" />}
+                label="Watched"
+                color={watchedOnly ? 'primary' : 'default'}
+                variant={watchedOnly ? 'filled' : 'outlined'}
+                onClick={() => updateParam('watched', watchedOnly ? '' : '1')}
+              />
+              <Chip
+                size="small"
                 label="Randomized MACs"
                 color={randomizedOnly ? 'warning' : 'default'}
                 variant={randomizedOnly ? 'filled' : 'outlined'}
@@ -511,7 +829,16 @@ export function DevicesPage() {
                 variant={multiMacOnly ? 'filled' : 'outlined'}
                 onClick={() => updateParam('multi_mac', multiMacOnly ? '' : '1')}
               />
-              {hasFilters && (
+              {reviewMerge && (
+                <Chip
+                  size="small"
+                  color="info"
+                  icon={<FilterListOutlinedIcon fontSize="small" />}
+                  label={`Merge Review: ${reviewMerge.device_a_name || reviewMerge.device_a_id} + ${reviewMerge.device_b_name || reviewMerge.device_b_id}`}
+                  onDelete={() => setReviewMerge(null)}
+                />
+              )}
+              {(hasFilters || Boolean(reviewMerge)) && (
                 <Button size="small" startIcon={<ClearAllOutlinedIcon />} onClick={clearFilters}>
                   Clear Filters
                 </Button>
@@ -520,6 +847,36 @@ export function DevicesPage() {
           </Stack>
         </CardContent>
       </Card>
+
+      {/* Active Merge Suggestion Review Banner */}
+      {reviewMerge && (
+        <Alert
+          severity="info"
+          icon={<FilterListOutlinedIcon />}
+          action={
+            <Stack direction="row" spacing={1}>
+              {canEdit && (
+                <Button
+                  size="small"
+                  variant="contained"
+                  onClick={() => {
+                    const target = reviewMerge;
+                    setReviewMerge(null);
+                    void handleAcceptSuggestion(target);
+                  }}
+                >
+                  Merge
+                </Button>
+              )}
+              <Button size="small" color="inherit" onClick={() => setReviewMerge(null)}>
+                Clear Filter
+              </Button>
+            </Stack>
+          }
+        >
+          <strong>Reviewing merge suggestion:</strong> {reviewMerge.device_a_name} + {reviewMerge.device_b_name} — {reviewMerge.reason}
+        </Alert>
+      )}
 
       {/* Multi-Select Merge Toolbar */}
       {canEdit && selectedIDs.length >= 2 && (
@@ -549,7 +906,7 @@ export function DevicesPage() {
               {loadingMessage}
             </Typography>
           </Stack>
-        ) : devices.length === 0 ? (
+        ) : displayedDevices.length === 0 ? (
           <CardContent sx={{ textAlign: 'center', py: 6 }}>
             <DevicesOtherOutlinedIcon sx={{ fontSize: 44, color: 'text.secondary', mb: 1 }} />
             <Typography variant="h6" gutterBottom>
@@ -606,7 +963,7 @@ export function DevicesPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {devices.map((d) => {
+                {displayedDevices.map((d) => {
                   const primaryIf = d.interfaces.find((i) => i.status === 'online') ?? d.interfaces[0];
                   const ips = d.interfaces.flatMap((i) => i.addresses.map((a) => a.ip_address));
                   const vlanIDs = Array.from(new Set(d.interfaces.map((i) => i.vlan_id).filter((v): v is number => Boolean(v))));
@@ -708,6 +1065,19 @@ export function DevicesPage() {
                         </Tooltip>
                       </TableCell>
                       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()}>
+                        {canEdit && (
+                          <Tooltip title={d.watched ? 'Watching (click to unwatch)' : 'Watch device (alert if offline)'}>
+                            <IconButton
+                              size="small"
+                              color={d.watched ? 'primary' : 'default'}
+                              disabled={togglingWatchID === d.id}
+                              onClick={() => void handleToggleWatched(d)}
+                              aria-label={d.watched ? `Unwatch ${d.display_name}` : `Watch ${d.display_name}`}
+                            >
+                              {d.watched ? <VisibilityIcon fontSize="small" /> : <VisibilityOutlinedIcon fontSize="small" />}
+                            </IconButton>
+                          </Tooltip>
+                        )}
                         {d.management_url && (
                           <Tooltip title={`Open login (${d.management_url})`}>
                             <IconButton
@@ -744,6 +1114,7 @@ export function DevicesPage() {
       <DeviceDetailDrawer
         deviceId={detailDeviceID}
         vlanColorMap={vlanColorMap}
+        watchSuggestionReasons={watchSuggestions.find((s) => s.device.id === detailDeviceID)?.reasons}
         onClose={() => {
           setDetailDeviceID(null);
           if (searchParams.has('device')) {

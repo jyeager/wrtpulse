@@ -49,18 +49,44 @@ type ObservedInterface struct {
 	Addresses       []ObservedAddress
 }
 
-// GetDeviceSettings returns configurable sync/archive/traffic intervals with safe defaults.
+// DefaultWatchKeywords returns the built-in keyword list used to suggest Watched Devices.
+func DefaultWatchKeywords() []string {
+	return []string{
+		"nas", "synology", "unraid", "proxmox", "truenas", "pihole", "pi-hole", "adguard",
+		"homeassistant", "home-assistant", "hass", "nvr", "ups", "plex", "jellyfin",
+		"server", "raspberry", "rpi", "hub", "bridge", "switch", "wrtpulse", "docker",
+		"k8s", "camera", "cam", "ring", "nest", "hue", "lutron", "ecobee", "printer",
+		"simplisafe",
+	}
+}
+
+func normalizeWatchKeywords(in []string) []string {
+	seen := make(map[string]bool, len(in))
+	out := make([]string, 0, len(in))
+	for _, raw := range in {
+		kw := strings.ToLower(strings.TrimSpace(raw))
+		if kw == "" || seen[kw] {
+			continue
+		}
+		seen[kw] = true
+		out = append(out, kw)
+	}
+	return out
+}
+
+// GetDeviceSettings returns configurable sync/archive/traffic intervals and watch keywords with safe defaults.
 func (s *Store) GetDeviceSettings(ctx context.Context) (DeviceSettings, error) {
 	var (
 		cfg        DeviceSettings
 		autoOUI    int
+		kwRaw      string
 		updatedAt  string
 	)
 	err := s.db.QueryRowContext(ctx, `
-SELECT sync_interval_sec, archive_after_days, archive_randomized_days, traffic_poll_sec, auto_update_oui, oui_update_days, updated_at
+SELECT sync_interval_sec, archive_after_days, archive_randomized_days, traffic_poll_sec, auto_update_oui, oui_update_days, watch_keywords, updated_at
 FROM device_settings WHERE id = 1`).Scan(
 		&cfg.SyncIntervalSec, &cfg.ArchiveAfterDays, &cfg.ArchiveRandomizedDays,
-		&cfg.TrafficPollSec, &autoOUI, &cfg.OUIUpdateDays, &updatedAt,
+		&cfg.TrafficPollSec, &autoOUI, &cfg.OUIUpdateDays, &kwRaw, &updatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return DeviceSettings{
@@ -70,6 +96,7 @@ FROM device_settings WHERE id = 1`).Scan(
 			TrafficPollSec:        2,
 			AutoUpdateOUI:         false,
 			OUIUpdateDays:         30,
+			WatchKeywords:         DefaultWatchKeywords(),
 		}, nil
 	}
 	if err != nil {
@@ -78,6 +105,11 @@ FROM device_settings WHERE id = 1`).Scan(
 	cfg.AutoUpdateOUI = autoOUI != 0
 	if cfg.OUIUpdateDays < 1 {
 		cfg.OUIUpdateDays = 30
+	}
+	if strings.TrimSpace(kwRaw) == "" {
+		cfg.WatchKeywords = DefaultWatchKeywords()
+	} else {
+		cfg.WatchKeywords = normalizeWatchKeywords(strings.Split(kwRaw, ","))
 	}
 	cfg.UpdatedAt = parseTime(updatedAt)
 	return cfg, nil
@@ -109,10 +141,16 @@ func (s *Store) SaveDeviceSettings(ctx context.Context, cfg DeviceSettings) (Dev
 	if cfg.OUIUpdateDays > 365 {
 		cfg.OUIUpdateDays = 365
 	}
+	if len(cfg.WatchKeywords) == 0 {
+		cfg.WatchKeywords = DefaultWatchKeywords()
+	} else {
+		cfg.WatchKeywords = normalizeWatchKeywords(cfg.WatchKeywords)
+	}
+	kwStr := strings.Join(cfg.WatchKeywords, ",")
 	now := time.Now().UTC()
 	_, err := s.db.ExecContext(ctx, `
-INSERT INTO device_settings (id, sync_interval_sec, archive_after_days, archive_randomized_days, traffic_poll_sec, auto_update_oui, oui_update_days, updated_at)
-VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO device_settings (id, sync_interval_sec, archive_after_days, archive_randomized_days, traffic_poll_sec, auto_update_oui, oui_update_days, watch_keywords, updated_at)
+VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
 	sync_interval_sec = excluded.sync_interval_sec,
 	archive_after_days = excluded.archive_after_days,
@@ -120,9 +158,10 @@ ON CONFLICT(id) DO UPDATE SET
 	traffic_poll_sec = excluded.traffic_poll_sec,
 	auto_update_oui = excluded.auto_update_oui,
 	oui_update_days = excluded.oui_update_days,
+	watch_keywords = excluded.watch_keywords,
 	updated_at = excluded.updated_at`,
 		cfg.SyncIntervalSec, cfg.ArchiveAfterDays, cfg.ArchiveRandomizedDays, cfg.TrafficPollSec,
-		boolToInt(cfg.AutoUpdateOUI), cfg.OUIUpdateDays, formatTime(now),
+		boolToInt(cfg.AutoUpdateOUI), cfg.OUIUpdateDays, kwStr, formatTime(now),
 	)
 	if err != nil {
 		return DeviceSettings{}, fmt.Errorf("save device_settings: %w", err)
@@ -440,7 +479,7 @@ SELECT d.id, d.last_seen_at,
        COALESCE(MIN(di.is_randomized_mac), 0) AS all_rand
 FROM devices d
 LEFT JOIN device_interfaces di ON di.device_id = d.id
-WHERE d.status = 'offline' AND d.archive_exempt = 0
+WHERE d.status = 'offline' AND d.archive_exempt = 0 AND d.watched = 0
 GROUP BY d.id`)
 	if err != nil {
 		return 0, fmt.Errorf("query archive candidates: %w", err)
@@ -567,6 +606,15 @@ func (s *Store) UpdateDevice(ctx context.Context, id string, upd DeviceUpdateInp
 	if upd.ArchiveExempt != nil {
 		cur.ArchiveExempt = *upd.ArchiveExempt
 	}
+	if upd.Watched != nil {
+		cur.Watched = *upd.Watched
+		if cur.Watched {
+			cur.WatchSuggestionDismissed = false
+		}
+	}
+	if upd.WatchSuggestionDismissed != nil {
+		cur.WatchSuggestionDismissed = *upd.WatchSuggestionDismissed
+	}
 
 	now := time.Now().UTC()
 	archivedAtStr := ""
@@ -591,9 +639,9 @@ func (s *Store) UpdateDevice(ctx context.Context, id string, upd DeviceUpdateInp
 	}
 
 	_, err = s.db.ExecContext(ctx, `
-UPDATE devices SET custom_name = ?, category = ?, notes = ?, management_url = ?, archive_exempt = ?, status = ?, archived_at = ?, updated_at = ?
+UPDATE devices SET custom_name = ?, category = ?, notes = ?, management_url = ?, archive_exempt = ?, watched = ?, watch_suggestion_dismissed = ?, status = ?, archived_at = ?, updated_at = ?
 WHERE id = ?`,
-		cur.CustomName, cur.Category, cur.Notes, cur.ManagementURL, boolToInt(cur.ArchiveExempt), cur.Status, archivedAtStr, formatTime(now), id,
+		cur.CustomName, cur.Category, cur.Notes, cur.ManagementURL, boolToInt(cur.ArchiveExempt), boolToInt(cur.Watched), boolToInt(cur.WatchSuggestionDismissed), cur.Status, archivedAtStr, formatTime(now), id,
 	)
 	if err != nil {
 		return Device{}, fmt.Errorf("update device: %w", err)
@@ -988,7 +1036,7 @@ ORDER BY status DESC, last_seen_at DESC`)
 	_ = iRows.Close()
 
 	dRows, err := s.db.QueryContext(ctx, `
-SELECT id, custom_name, category, notes, management_url, status, archive_exempt, first_seen_at, last_seen_at, archived_at, created_at, updated_at
+SELECT id, custom_name, category, notes, management_url, status, archive_exempt, watched, watch_suggestion_dismissed, first_seen_at, last_seen_at, archived_at, created_at, updated_at
 FROM devices`)
 	if err != nil {
 		return nil, fmt.Errorf("load devices: %w", err)
@@ -998,14 +1046,16 @@ FROM devices`)
 	out := make([]Device, 0)
 	for dRows.Next() {
 		var (
-			d                   Device
-			exempt              int
-			fs, ls, ar, cr, upd string
+			d                                 Device
+			exempt, watched, watchDismissed   int
+			fs, ls, ar, cr, upd               string
 		)
-		if err := dRows.Scan(&d.ID, &d.CustomName, &d.Category, &d.Notes, &d.ManagementURL, &d.Status, &exempt, &fs, &ls, &ar, &cr, &upd); err != nil {
+		if err := dRows.Scan(&d.ID, &d.CustomName, &d.Category, &d.Notes, &d.ManagementURL, &d.Status, &exempt, &watched, &watchDismissed, &fs, &ls, &ar, &cr, &upd); err != nil {
 			return nil, err
 		}
 		d.ArchiveExempt = exempt != 0
+		d.Watched = watched != 0
+		d.WatchSuggestionDismissed = watchDismissed != 0
 		d.FirstSeenAt = parseTime(fs)
 		d.LastSeenAt = parseTime(ls)
 		if ar != "" {
@@ -1152,6 +1202,9 @@ func matchesDeviceFilter(d Device, f DeviceFilter) bool {
 			return false
 		}
 	}
+	if f.WatchedOnly && !d.Watched {
+		return false
+	}
 	if f.RandomizedOnly {
 		ok := false
 		for _, iface := range d.Interfaces {
@@ -1288,4 +1341,113 @@ func primarySortKey(d Device, field string) string {
 	default:
 		return ""
 	}
+}
+
+// SuggestWatchedDevices ranks non-watched, non-archived devices that are strong candidates for uptime
+// monitoring (servers, network gear, cameras, wired/static-lease hosts, devices with management URLs,
+// and smart-home hubs).
+func (s *Store) SuggestWatchedDevices(ctx context.Context, limit int) ([]WatchedDeviceSuggestion, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 8
+	}
+	devs, _, err := s.ListDevices(ctx, DeviceFilter{IncludeArchived: false})
+	if err != nil {
+		return nil, err
+	}
+
+	infraKeywords := DefaultWatchKeywords()
+	if cfg, cErr := s.GetDeviceSettings(ctx); cErr == nil && len(cfg.WatchKeywords) > 0 {
+		infraKeywords = cfg.WatchKeywords
+	}
+
+	now := time.Now().UTC()
+	out := make([]WatchedDeviceSuggestion, 0)
+	for _, d := range devs {
+		if d.Watched || d.WatchSuggestionDismissed || d.Status == "archived" {
+			continue
+		}
+		score := 0
+		var reasons []string
+
+		switch strings.ToLower(d.Category) {
+		case "server":
+			score += 45
+			reasons = append(reasons, "Server / always-on host")
+		case "network":
+			score += 40
+			reasons = append(reasons, "Network infrastructure")
+		case "camera":
+			score += 35
+			reasons = append(reasons, "Security camera / NVR")
+		case "printer":
+			score += 15
+			reasons = append(reasons, "Shared printer")
+		}
+
+		if strings.TrimSpace(d.ManagementURL) != "" {
+			score += 30
+			reasons = append(reasons, "Has a management login URL")
+		}
+
+		hasWired := false
+		hasStatic := false
+		searchBlob := strings.ToLower(d.DisplayName + " " + d.CustomName + " " + d.Notes)
+		for _, iface := range d.Interfaces {
+			if iface.ConnectionType == "wired" {
+				hasWired = true
+			}
+			searchBlob += " " + strings.ToLower(iface.Hostname+" "+iface.OUIVendor)
+			for _, addr := range iface.Addresses {
+				if strings.EqualFold(addr.AddressMode, "static") || strings.EqualFold(addr.AddressMode, "dhcp_static") {
+					hasStatic = true
+				}
+			}
+		}
+
+		if hasWired {
+			score += 20
+			reasons = append(reasons, "Wired Ethernet connection")
+		}
+		if hasStatic {
+			score += 20
+			reasons = append(reasons, "Static IP / DHCP reservation")
+		}
+
+		for _, kw := range infraKeywords {
+			if strings.Contains(searchBlob, kw) {
+				score += 25
+				reasons = append(reasons, "Matches infrastructure/hub profile")
+				break
+			}
+		}
+
+		if d.Status == "online" && !d.FirstSeenAt.IsZero() && now.Sub(d.FirstSeenAt) >= 24*time.Hour {
+			score += 10
+			if len(reasons) == 0 {
+				reasons = append(reasons, "Consistently online device")
+			}
+		}
+
+		if score >= 20 && len(reasons) > 0 {
+			out = append(out, WatchedDeviceSuggestion{
+				Device:  d,
+				Score:   score,
+				Reasons: reasons,
+			})
+		}
+	}
+
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Score != out[j].Score {
+			return out[i].Score > out[j].Score
+		}
+		if out[i].Device.Status != out[j].Device.Status {
+			return out[i].Device.Status == "online"
+		}
+		return strings.ToLower(out[i].Device.DisplayName) < strings.ToLower(out[j].Device.DisplayName)
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
 }

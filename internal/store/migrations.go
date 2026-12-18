@@ -885,4 +885,26 @@ CREATE TABLE IF NOT EXISTS wan_speed_test_settings (
 );
 `,
 	},
+	{
+		version: 17,
+		sql: `
+-- Watched Devices: mark critical devices for uptime monitoring, dashboard widget, and offline alerting (PRD 0014).
+ALTER TABLE devices ADD COLUMN watched INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_devices_watched ON devices(watched, status);
+`,
+	},
+	{
+		version: 18,
+		sql: `
+-- Allow declining/dismissing watched-device suggestions per device (PRD 0014).
+ALTER TABLE devices ADD COLUMN watch_suggestion_dismissed INTEGER NOT NULL DEFAULT 0;
+`,
+	},
+	{
+		version: 19,
+		sql: `
+-- Configurable watched-device suggestion keywords (PRD 0014).
+ALTER TABLE device_settings ADD COLUMN watch_keywords TEXT NOT NULL DEFAULT '';
+`,
+	},
 }

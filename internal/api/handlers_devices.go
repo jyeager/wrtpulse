@@ -47,6 +47,9 @@ func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
 			filter.LastSeenAfter = &t
 		}
 	}
+	if w := strings.ToLower(strings.TrimSpace(q.Get("watched"))); w == "true" || w == "1" {
+		filter.WatchedOnly = true
+	}
 
 	devs, archivedTotal, err := s.store.ListDevices(r.Context(), filter)
 	if err != nil {
@@ -56,6 +59,23 @@ func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"devices":        devs,
 		"archived_count": archivedTotal,
+	})
+}
+
+func (s *Server) handleSuggestWatchedDevices(w http.ResponseWriter, r *http.Request) {
+	limit := 8
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v > 0 && v <= 50 {
+			limit = v
+		}
+	}
+	suggestions, err := s.store.SuggestWatchedDevices(r.Context(), limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"suggestions": suggestions,
 	})
 }
 

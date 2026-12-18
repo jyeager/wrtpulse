@@ -194,6 +194,7 @@ func (s *Server) registerRoutes() {
 	// Connected Devices, Offline OUI, WAN Path & On-Demand Live Traffic (PRD 0002).
 	s.mux.Handle("GET /api/v1/devices", s.policy.RequireRead(http.HandlerFunc(s.handleListDevices)))
 	s.mux.Handle("GET /api/v1/devices/merge-suggestions", s.policy.RequireRead(http.HandlerFunc(s.handleListMergeSuggestions)))
+	s.mux.Handle("GET /api/v1/devices/watch-suggestions", s.policy.RequireRead(http.HandlerFunc(s.handleSuggestWatchedDevices)))
 	s.mux.Handle("GET /api/v1/devices/{id}", s.policy.RequireRead(http.HandlerFunc(s.handleGetDevice)))
 	s.mux.Handle("GET /api/v1/devices/{id}/path", s.policy.RequireRead(http.HandlerFunc(s.handleDevicePath)))
 	s.mux.Handle("GET /api/v1/devices/{id}/traffic/stream", s.policy.RequireRead(http.HandlerFunc(s.handleDeviceTrafficStream)))

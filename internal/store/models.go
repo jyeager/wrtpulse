@@ -443,7 +443,9 @@ type Device struct {
 	Notes         string            `json:"notes,omitempty"`
 	ManagementURL string            `json:"management_url,omitempty"`
 	Status        string            `json:"status"` // online, offline, archived
-	ArchiveExempt bool              `json:"archive_exempt"`
+	ArchiveExempt            bool              `json:"archive_exempt"`
+	Watched                  bool              `json:"watched"`
+	WatchSuggestionDismissed bool              `json:"watch_suggestion_dismissed,omitempty"`
 	FirstSeenAt   time.Time         `json:"first_seen_at"`
 	LastSeenAt    time.Time         `json:"last_seen_at"`
 	ArchivedAt    *time.Time        `json:"archived_at,omitempty"`
@@ -517,6 +519,7 @@ type DeviceSettings struct {
 	TrafficPollSec        int       `json:"traffic_poll_sec"`
 	AutoUpdateOUI         bool      `json:"auto_update_oui"`
 	OUIUpdateDays         int       `json:"oui_update_days"`
+	WatchKeywords         []string  `json:"watch_keywords"`
 	UpdatedAt             time.Time `json:"updated_at"`
 }
 
@@ -536,6 +539,7 @@ type DeviceFilter struct {
 	Categories      []string
 	RandomizedOnly  bool
 	MultiMACOnly    bool
+	WatchedOnly     bool
 	FirstSeenAfter  *time.Time
 	LastSeenAfter   *time.Time
 	Sort            string // last_seen, first_seen, name, status
@@ -548,8 +552,17 @@ type DeviceUpdateInput struct {
 	Category      *string `json:"category,omitempty"`
 	Notes         *string `json:"notes,omitempty"`
 	ManagementURL *string `json:"management_url,omitempty"`
-	ArchiveExempt *bool   `json:"archive_exempt,omitempty"`
+	ArchiveExempt            *bool   `json:"archive_exempt,omitempty"`
+	Watched                  *bool   `json:"watched,omitempty"`
+	WatchSuggestionDismissed *bool   `json:"watch_suggestion_dismissed,omitempty"`
 	Action        string  `json:"action,omitempty"` // "", "archive", "unarchive"
+}
+
+// WatchedDeviceSuggestion recommends a critical/always-on device to mark as Watched.
+type WatchedDeviceSuggestion struct {
+	Device  Device   `json:"device"`
+	Score   int      `json:"score"`
+	Reasons []string `json:"reasons"`
 }
 
 // LatencyTarget configures one external WAN probe destination (e.g. 1.1.1.1, 8.8.8.8).

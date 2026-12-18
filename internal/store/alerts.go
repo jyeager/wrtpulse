@@ -270,6 +270,18 @@ func (s *Store) EnsureBuiltinAlertRules(ctx context.Context) error {
 			IsBuiltin:      true,
 		},
 		{
+			ID:             "builtin-watched-device-offline",
+			Name:           "Watched Device Offline",
+			Description:    "Fires when any device marked as Watched stays offline for more than 5 minutes, and resolves automatically when it comes back online.",
+			Category:       "device",
+			Severity:       "warning",
+			Condition:      map[string]any{"trigger": "watched_device_offline", "offline_minutes": 5},
+			CooldownSec:    1800,
+			NotifyRecovery: true,
+			Enabled:        true,
+			IsBuiltin:      true,
+		},
+		{
 			ID:             "builtin-syslog-critical",
 			Name:           "Critical / Error Syslog Events",
 			Description:    "Fires when any OpenWRT node logs an Error, Critical, Alert, or Emergency syslog message.",

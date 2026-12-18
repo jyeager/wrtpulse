@@ -28,6 +28,7 @@ export type DashboardTileID =
   | 'top_dns'
   | 'top_connections'
   | 'wan_speedtest'
+  | 'watched_devices'
   | 'connection_map'
   | 'syslog_issues'
   | 'drift_changes';
@@ -52,6 +53,7 @@ export const TILE_LABELS: Record<DashboardTileID, string> = {
   top_dns: 'Top DNS Domains',
   top_connections: 'Top External Connections',
   wan_speedtest: 'WAN Speed Test',
+  watched_devices: 'Watched Devices',
   connection_map: 'Live Connection Map',
   syslog_issues: 'Syslog Warnings & Errors',
   drift_changes: 'Environment Drift & Changes',
@@ -69,6 +71,7 @@ export const DEFAULT_DASHBOARD_LAYOUT: DashboardTileConfig[] = [
   { id: 'top_dns', span: 6, visible: true },
   { id: 'top_connections', span: 6, visible: true },
   { id: 'wan_speedtest', span: 6, visible: true },
+  { id: 'watched_devices', span: 6, visible: true },
   { id: 'connection_map', span: 12, visible: false },
   { id: 'syslog_issues', span: 12, visible: true },
   { id: 'drift_changes', span: 12, visible: true },
