@@ -73,6 +73,7 @@ Upgrade the **Wireless** page into three clear tabs:
    - Interactive **RF Channel Spectrum & Neighbor Overlap** SVG chart (`2.4 GHz` & `5 GHz` toggle, Observer AP filter, solid domes for own APs, dashed domes for external neighbors, hover inspector bar).
    - **Own-AP RF Visibility (Inter-AP Signal Strength)** matrix table with cell-overlap badges (`Strong overlap`, `Healthy overlap`, `Well isolated`), followed by the **Detected Neighboring APs** table.
 3. **Roaming Log:** Per-SSID **Fast Roaming Status (802.11r / k / v)** table with one-click setup where multi-AP roaming makes sense (preserving IoT compatibility guidance), plus a filterable timeline of client AP-to-AP roaming transitions showing before/after AP, band, channel, `802.11r FT` vs `Standard` **Roam Type** badge, signal delta, and click-through to the Device Detail Drawer.
+4. **Overview Dashboard Tile:** Configurable **Wi-Fi Airtime Utilization** widget (`wifi_airtime`) displaying live per-radio busy % bars, band/channel/Mesh chips, noise floor, client count, and click-through to `/wireless`.
 
 ## 5. Verification Criteria
 

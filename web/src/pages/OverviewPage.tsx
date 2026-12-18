@@ -51,6 +51,8 @@ import { buildVLANColorMap } from '../components/vlanColors';
 import { TimeSeriesChart } from '../components/TimeSeriesChart';
 import { NodeMetricsDrawer } from '../components/NodeMetricsDrawer';
 import { ConnectionMapTile } from '../components/ConnectionMapTile';
+import { WiFiAirtimeTile } from '../components/WiFiAirtimeTile';
+import { TopDNSTile } from '../components/TopDNSTile';
 import {
   DashboardTileConfig,
   DashboardTileID,
@@ -1334,6 +1336,12 @@ export function OverviewPage() {
                   </CardContent>
                 </Card>
               );
+
+            case 'wifi_airtime':
+              return <WiFiAirtimeTile range={range} />;
+
+            case 'top_dns':
+              return <TopDNSTile range={range} />;
 
             case 'drift_changes':
               if (changes.length === 0) return null;
