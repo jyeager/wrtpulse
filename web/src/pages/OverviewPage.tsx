@@ -45,7 +45,7 @@ import DashboardCustomizeOutlinedIcon from '@mui/icons-material/DashboardCustomi
 import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import CheckIcon from '@mui/icons-material/Check';
 
-import { api, EnvironmentChange, EnvironmentSnapshot, OverviewMetrics, SyslogSummary } from '../api/client';
+import { api, EnvironmentChange, EnvironmentSnapshot, FirmwareStatusResponse, NodeFirmwareStatus, OverviewMetrics, SyslogSummary } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { buildVLANColorMap } from '../components/vlanColors';
 import { TimeSeriesChart } from '../components/TimeSeriesChart';
@@ -120,6 +120,8 @@ export function OverviewPage() {
   const [changes, setChanges] = useState<EnvironmentChange[]>([]);
   const [metrics, setMetrics] = useState<OverviewMetrics | null>(null);
   const [logSummary, setLogSummary] = useState<SyslogSummary | null>(null);
+  const [fwStatus, setFwStatus] = useState<FirmwareStatusResponse | null>(null);
+  const [fwByNode, setFwByNode] = useState<Record<string, NodeFirmwareStatus>>({});
   const [range, setRange] = useState('12h');
   const [zoomWindow, setZoomWindow] = useState<{ start: number; end: number } | null>(null);
   const [syncedHoverMs, setSyncedHoverMs] = useState<number | null>(null);
@@ -205,16 +207,25 @@ export function OverviewPage() {
   const load = useCallback(async () => {
     try {
       setError(null);
-      const [envData, chgData, metData, logData] = await Promise.all([
+      const [envData, chgData, metData, logData, fwData] = await Promise.all([
         api.getEnvironment(),
         api.listChanges(),
         api.getMetricsOverview(range).catch(() => null),
         api.getLogsSummary(24).catch(() => null),
+        api.getFirmwareStatus().catch(() => null),
       ]);
       setEnv(envData);
       setChanges(chgData.changes);
       if (metData) setMetrics(metData);
       if (logData) setLogSummary(logData);
+      if (fwData) {
+        setFwStatus(fwData);
+        const fMap: Record<string, NodeFirmwareStatus> = {};
+        for (const item of fwData.nodes ?? []) {
+          fMap[item.node_id] = item;
+        }
+        setFwByNode(fMap);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load environment');
     } finally {
@@ -910,9 +921,20 @@ export function OverviewPage() {
                 <Card variant="outlined" sx={{ height: '100%' }}>
                   <CardContent sx={{ py: 1.25, '&:last-child': { pb: 1.25 } }}>
                     <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 0.75 }}>
-                      <Typography variant="subtitle1" fontWeight={600}>
-                        Node Health
-                      </Typography>
+                      <Stack direction="row" spacing={1} alignItems="center">
+                        <Typography variant="subtitle1" fontWeight={600}>
+                          Node Health
+                        </Typography>
+                        {(fwStatus?.updates_count ?? 0) > 0 && (
+                          <Chip
+                            size="small"
+                            color="warning"
+                            label={`${fwStatus?.updates_count} firmware update${fwStatus?.updates_count === 1 ? '' : 's'}`}
+                            onClick={() => navigate('/nodes')}
+                            sx={{ height: 20, fontSize: 10.5 }}
+                          />
+                        )}
+                      </Stack>
                       <Button size="small" onClick={() => navigate('/nodes')}>
                         Manage Nodes
                       </Button>
@@ -959,6 +981,20 @@ export function OverviewPage() {
                                       label={n.role}
                                       sx={{ height: 18, fontSize: 10 }}
                                     />
+                                  )}
+                                  {fwByNode[n.node_id]?.update_available && (
+                                    <Tooltip title={`OpenWRT ${fwByNode[n.node_id].latest_version} available (running ${fwByNode[n.node_id].current_version})`}>
+                                      <Chip
+                                        size="small"
+                                        color="warning"
+                                        label={`FW → ${fwByNode[n.node_id].latest_version}`}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          navigate('/nodes');
+                                        }}
+                                        sx={{ height: 18, fontSize: 10 }}
+                                      />
+                                    </Tooltip>
                                   )}
                                 </Stack>
                                 <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
@@ -1052,6 +1088,20 @@ export function OverviewPage() {
                                           label={n.role}
                                           sx={{ height: 18, fontSize: 10 }}
                                         />
+                                      )}
+                                      {fwByNode[n.node_id]?.update_available && (
+                                        <Tooltip title={`OpenWRT ${fwByNode[n.node_id].latest_version} available (running ${fwByNode[n.node_id].current_version})`}>
+                                          <Chip
+                                            size="small"
+                                            color="warning"
+                                            label={`FW → ${fwByNode[n.node_id].latest_version}`}
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              navigate('/nodes');
+                                            }}
+                                            sx={{ height: 18, fontSize: 10 }}
+                                          />
+                                        </Tooltip>
                                       )}
                                     </Stack>
                                   </TableCell>

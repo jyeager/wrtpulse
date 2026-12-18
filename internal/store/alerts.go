@@ -258,6 +258,18 @@ func (s *Store) EnsureBuiltinAlertRules(ctx context.Context) error {
 			IsBuiltin:      true,
 		},
 		{
+			ID:             "builtin-node-firmware-update",
+			Name:           "OpenWRT Firmware Update Available",
+			Description:    "Fires when an OpenWRT node is running an older release than the latest official stable OpenWRT firmware.",
+			Category:       "node",
+			Severity:       "info",
+			Condition:      map[string]any{"trigger": "node_firmware_update"},
+			CooldownSec:    86400,
+			NotifyRecovery: true,
+			Enabled:        true,
+			IsBuiltin:      true,
+		},
+		{
 			ID:             "builtin-syslog-critical",
 			Name:           "Critical / Error Syslog Events",
 			Description:    "Fires when any OpenWRT node logs an Error, Critical, Alert, or Emergency syslog message.",

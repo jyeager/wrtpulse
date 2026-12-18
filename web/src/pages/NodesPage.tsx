@@ -40,8 +40,9 @@ import SpeedIcon from '@mui/icons-material/Speed';
 import ArticleOutlinedIcon from '@mui/icons-material/ArticleOutlined';
 import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
 import LoginOutlinedIcon from '@mui/icons-material/LoginOutlined';
+import SystemUpdateAltOutlinedIcon from '@mui/icons-material/SystemUpdateAltOutlined';
 
-import { api, NodeHealthSummary, NodeInput, NodeLogCounts, OpenWRTNode } from '../api/client';
+import { api, FirmwareStatusResponse, NodeFirmwareStatus, NodeHealthSummary, NodeInput, NodeLogCounts, OpenWRTNode } from '../api/client';
 import { NodeDialog } from '../components/NodeDialog';
 import { NodeMetricsDrawer } from '../components/NodeMetricsDrawer';
 import { useAuth } from '../context/AuthContext';
@@ -74,6 +75,9 @@ export function NodesPage() {
   const [nodes, setNodes] = useState<OpenWRTNode[]>([]);
   const [logCounts, setLogCounts] = useState<Record<string, NodeLogCounts>>({});
   const [healthByNode, setHealthByNode] = useState<Record<string, NodeHealthSummary>>({});
+  const [fwStatus, setFwStatus] = useState<FirmwareStatusResponse | null>(null);
+  const [fwByNode, setFwByNode] = useState<Record<string, NodeFirmwareStatus>>({});
+  const [checkingFw, setCheckingFw] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [scanningAll, setScanningAll] = useState(false);
@@ -91,12 +95,21 @@ export function NodesPage() {
   const loadNodes = useCallback(async () => {
     try {
       setError(null);
-      const [data, sum, ov] = await Promise.all([
+      const [data, sum, ov, fw] = await Promise.all([
         api.listNodes(),
         api.getLogsSummary(24).catch(() => null),
         api.getMetricsOverview('1h').catch(() => null),
+        api.getFirmwareStatus().catch(() => null),
       ]);
       setNodes(data.nodes);
+      if (fw) {
+        setFwStatus(fw);
+        const fMap: Record<string, NodeFirmwareStatus> = {};
+        for (const item of fw.nodes ?? []) {
+          fMap[item.node_id] = item;
+        }
+        setFwByNode(fMap);
+      }
       if (sum && Array.isArray(sum.by_node)) {
         const map: Record<string, NodeLogCounts> = {};
         for (const c of sum.by_node) {
@@ -240,6 +253,31 @@ export function NodesPage() {
     }
   };
 
+  const handleCheckFirmware = async () => {
+    setCheckingFw(true);
+    setError(null);
+    try {
+      const fw = await api.checkFirmwareUpdates();
+      setFwStatus(fw);
+      const fMap: Record<string, NodeFirmwareStatus> = {};
+      for (const item of fw.nodes ?? []) {
+        fMap[item.node_id] = item;
+      }
+      setFwByNode(fMap);
+      if (fw.last_error) {
+        setError(`Firmware check failed: ${fw.last_error}`);
+      } else if (fw.updates_count > 0) {
+        setSnack(`OpenWRT ${fw.latest_stable} available for ${fw.updates_count} node(s).`);
+      } else {
+        setSnack(`All nodes are up to date (latest OpenWRT: ${fw.latest_stable || 'checked'}).`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Firmware check failed');
+    } finally {
+      setCheckingFw(false);
+    }
+  };
+
   const handleEnableConntrack = async () => {
     if (!conntrackNode) return;
     setEnablingConntrack(true);
@@ -282,6 +320,31 @@ export function NodesPage() {
 
   const renderCapabilities = (node: OpenWRTNode) => (
     <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap mt={0.5}>
+      {fwByNode[node.id]?.update_available && (
+        <Tooltip
+          title={`OpenWRT ${fwByNode[node.id].latest_version} is available (running ${fwByNode[node.id].current_version}). Click to open OpenWRT Firmware Selector.`}
+        >
+          <Chip
+            size="small"
+            color="warning"
+            icon={<SystemUpdateAltOutlinedIcon />}
+            label={`Update → ${fwByNode[node.id].latest_version}`}
+            component="a"
+            href={fwByNode[node.id].download_url || 'https://firmware-selector.openwrt.org/'}
+            target="_blank"
+            rel="noopener noreferrer"
+            clickable
+          />
+        </Tooltip>
+      )}
+      {fwByNode[node.id]?.status === 'up_to_date' && (
+        <Tooltip title={`Running latest stable OpenWRT (${fwByNode[node.id].latest_version})`}>
+          <Chip size="small" color="success" variant="outlined" label="Firmware Current" />
+        </Tooltip>
+      )}
+      {fwByNode[node.id]?.status === 'snapshot' && (
+        <Chip size="small" variant="outlined" label="Snapshot" />
+      )}
       {node.facts?.nf_conntrack_acct === true && (
         <Chip size="small" color="success" variant="outlined" icon={<SpeedIcon />} label="Conntrack Acct" />
       )}
@@ -330,14 +393,32 @@ export function NodesPage() {
         </Box>
         <Stack direction="row" spacing={1}>
           {canEdit && nodes.length > 0 && (
-            <Button
-              variant="outlined"
-              startIcon={<RefreshIcon />}
-              disabled={scanningAll}
-              onClick={() => void handleDiscoverAll()}
-            >
-              {scanningAll ? 'Scanning...' : 'Rescan All'}
-            </Button>
+            <>
+              <Tooltip
+                title={
+                  fwStatus?.checked_at
+                    ? `Latest stable OpenWRT: ${fwStatus.latest_stable || '—'} · checked ${new Date(fwStatus.checked_at).toLocaleTimeString()}`
+                    : 'Check official OpenWRT stable releases'
+                }
+              >
+                <Button
+                  variant="outlined"
+                  startIcon={checkingFw ? <CircularProgress size={14} /> : <SystemUpdateAltOutlinedIcon />}
+                  disabled={checkingFw}
+                  onClick={() => void handleCheckFirmware()}
+                >
+                  {checkingFw ? 'Checking…' : 'Check Firmware'}
+                </Button>
+              </Tooltip>
+              <Button
+                variant="outlined"
+                startIcon={<RefreshIcon />}
+                disabled={scanningAll}
+                onClick={() => void handleDiscoverAll()}
+              >
+                {scanningAll ? 'Scanning...' : 'Rescan All'}
+              </Button>
+            </>
           )}
           <Tooltip title={canEdit ? '' : 'Sign in as Admin to add or edit nodes'}>
             <span>

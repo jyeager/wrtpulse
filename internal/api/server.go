@@ -13,6 +13,7 @@ import (
 	"github.com/jyeager/wrtpulse/internal/devices"
 	"github.com/jyeager/wrtpulse/internal/discovery"
 	"github.com/jyeager/wrtpulse/internal/dns"
+	"github.com/jyeager/wrtpulse/internal/firmware"
 	"github.com/jyeager/wrtpulse/internal/geoip"
 	"github.com/jyeager/wrtpulse/internal/metrics"
 	"github.com/jyeager/wrtpulse/internal/oui"
@@ -33,6 +34,7 @@ type Server struct {
 	alerts       *alert.Engine
 	wifi         *wifi.Service
 	dns          *dns.Service
+	firmware     *firmware.Service
 	oauth        *auth.OAuthManager
 	loginLimiter *auth.RateLimiter
 	reverseProxy *reverseproxy.Service
@@ -53,6 +55,8 @@ func NewServer(s *store.Store, policy *auth.Policy, disc *discovery.Service, web
 	wifiSvc := wifi.NewService(s, nil)
 	dnsSvc := dns.NewService(s, nil)
 	sysSvc.SetDNSCallback(dnsSvc.IngestSyslogBatch)
+	fwSvc := firmware.NewService(s, nil)
+	fwSvc.SetOnChecked(alrtEng.EvaluateFirmwareStatus)
 	srv := &Server{
 		store:        s,
 		policy:       policy,
@@ -63,6 +67,7 @@ func NewServer(s *store.Store, policy *auth.Policy, disc *discovery.Service, web
 		alerts:       alrtEng,
 		wifi:         wifiSvc,
 		dns:          dnsSvc,
+		firmware:     fwSvc,
 		oauth:        auth.NewOAuthManager(),
 		loginLimiter: auth.NewRateLimiter(15, 5*time.Minute),
 		reverseProxy: reverseproxy.NewService(s),
@@ -113,6 +118,13 @@ func (s *Server) SetWiFiService(wSvc *wifi.Service) {
 func (s *Server) SetDNSService(dSvc *dns.Service) {
 	if dSvc != nil {
 		s.dns = dSvc
+	}
+}
+
+// SetFirmwareService attaches the background OpenWRT Firmware Update Tracker service.
+func (s *Server) SetFirmwareService(fSvc *firmware.Service) {
+	if fSvc != nil {
+		s.firmware = fSvc
 	}
 }
 
@@ -210,6 +222,10 @@ func (s *Server) registerRoutes() {
 	// DNS Query Visibility & Analytics (PRD 0011)
 	s.mux.Handle("GET /api/v1/dns/analytics", s.policy.RequireRead(http.HandlerFunc(s.handleGetDNSAnalytics)))
 	s.mux.Handle("POST /api/v1/dns/logging", s.policy.RequireAdmin(http.HandlerFunc(s.handleSetDNSLogging)))
+
+	// OpenWRT Firmware Update Tracker (PRD 0012)
+	s.mux.Handle("GET /api/v1/firmware/status", s.policy.RequireRead(http.HandlerFunc(s.handleGetFirmwareStatus)))
+	s.mux.Handle("POST /api/v1/firmware/check", s.policy.RequireAdmin(http.HandlerFunc(s.handleCheckFirmwareUpdates)))
 
 	s.mux.Handle("POST /api/v1/geoip/download-free", s.policy.RequireAdmin(http.HandlerFunc(s.handleGeoIPDownloadFree)))
 	s.mux.Handle("POST /api/v1/geoip/upload", s.policy.RequireAdmin(http.HandlerFunc(s.handleGeoIPUpload)))

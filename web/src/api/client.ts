@@ -1270,6 +1270,28 @@ export interface DNSAnalyticsResponse {
   nodes: NodeDNSLoggingStatus[];
 }
 
+export interface NodeFirmwareStatus {
+  node_id: string;
+  node_name: string;
+  model?: string;
+  target?: string;
+  current_version?: string;
+  latest_version?: string;
+  branch_latest?: string;
+  update_available: boolean;
+  branch_update_available: boolean;
+  status: 'update_available' | 'up_to_date' | 'snapshot' | 'unknown';
+  download_url?: string;
+}
+
+export interface FirmwareStatusResponse {
+  latest_stable?: string;
+  checked_at?: string;
+  last_error?: string;
+  updates_count: number;
+  nodes: NodeFirmwareStatus[];
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -1744,6 +1766,9 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ node_id: nodeId, enabled }),
     }),
+  getFirmwareStatus: () => request<FirmwareStatusResponse>('/api/v1/firmware/status'),
+  checkFirmwareUpdates: () =>
+    request<FirmwareStatusResponse>('/api/v1/firmware/check', { method: 'POST' }),
   getNodeMetrics: (id: string, range = '24h') =>
     request<NodeMetricsDetail>(`/api/v1/metrics/nodes/${encodeURIComponent(id)}?range=${encodeURIComponent(range)}`),
   getGeoIPStatus: () => request<GeoIPStatus>('/api/v1/geoip/status'),

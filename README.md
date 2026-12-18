@@ -15,6 +15,7 @@ Self-hosted OpenWRT network monitoring dashboard, topology visualizer, syslog ex
 - **Interactive Traffic Analysis Explorer (`PRD 0009`):** Brush-to-zoom time-window traffic explorer (`/traffic`) with 7 cross-filterable breakdowns (Devices, Destinations, Organizations/ASN, VLANs, Apps & Ports, Countries, Wi-Fi/Wired).
 - **Wi-Fi Health, RF Spectrum, Joint Channel Optimizer & 802.11r Roaming (`PRD 0010`):** 60s RF survey telemetry, interactive 2.4/5 GHz neighbor spectrum graph, Own-AP RF Visibility matrix, joint whole-network 2.4/5 GHz channel optimizer (with 802.11s mesh lockstep), per-SSID one-click 802.11r/k/v roaming setup, `hostapd`-verified `802.11r FT` roam log, and customizable Wi-Fi Airtime dashboard tile.
 - **DNS Query Visibility & Connection Map Enrichment (`PRD 0011`):** Real-time `dnsmasq` query/outcome analytics (`/dns`), one-click OpenWRT `logqueries` setup, top queried/blocked domains, client lookup volume, cache hit rate, Top DNS Domains dashboard tile, and forward DNS domain enrichment on the Live Connections Map.
+- **OpenWRT Firmware Update Tracker & Alerting (`PRD 0012`):** Periodic + on-demand comparison against official OpenWRT stable releases with Firmware Selector links on `/nodes` and the Overview Node Health tile, plus built-in multi-channel firmware update alerts.
 
 ## Quick Install (Linux Docker)
 
@@ -60,7 +61,7 @@ The updater automatically:
 ## Documentation
 
 - **[Architecture Plan](docs/architecture.md)**
-- **[PRDs (`0001`–`0011`)](docs/prd/README.md)**
+- **[PRDs (`0001`–`0012`)](docs/prd/README.md)**
 
 ## License
 

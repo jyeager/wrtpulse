@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jyeager/wrtpulse/internal/firmware"
 	"github.com/jyeager/wrtpulse/internal/metrics"
 	"github.com/jyeager/wrtpulse/internal/store"
 	"github.com/jyeager/wrtpulse/internal/syslog"
@@ -116,6 +117,49 @@ func (e *Engine) PreviewSyslogRule(ctx context.Context, cond map[string]any) (Ru
 		MatchCount:  len(matches),
 		Samples:     samples,
 	}, nil
+}
+
+// EvaluateFirmwareStatus evaluates enabled `node_firmware_update` alert rules whenever
+// the OpenWRT Firmware Tracker completes a check against official stable releases.
+func (e *Engine) EvaluateFirmwareStatus(ctx context.Context, status firmware.StatusResponse) {
+	rules, err := e.store.ListAlertRules(ctx)
+	if err != nil {
+		return
+	}
+	now := time.Now().UTC()
+	for _, rule := range rules {
+		if !rule.Enabled || rule.Category != "node" {
+			continue
+		}
+		trig, _ := rule.Condition["trigger"].(string)
+		if trig != "node_firmware_update" {
+			continue
+		}
+		for _, n := range status.Nodes {
+			scope := "fw:" + n.NodeID
+			if n.UpdateAvailable {
+				title := fmt.Sprintf("Firmware Update Available: %s (%s → %s)", n.NodeName, n.CurrentVersion, n.LatestVersion)
+				summary := fmt.Sprintf("OpenWRT %s is available for %s (currently running %s).", n.LatestVersion, n.NodeName, n.CurrentVersion)
+				if n.BranchUpdateAvailable && n.BranchLatest != "" && n.BranchLatest != n.LatestVersion {
+					summary += fmt.Sprintf(" Point release %s is also available on your current branch.", n.BranchLatest)
+				}
+				if n.DownloadURL != "" {
+					summary += " Firmware Selector: " + n.DownloadURL
+				}
+				e.FireOrUpdate(ctx, rule, scope, title, summary, n.NodeName, map[string]any{
+					"node_id":         n.NodeID,
+					"current_version": n.CurrentVersion,
+					"latest_version":  n.LatestVersion,
+					"download_url":    n.DownloadURL,
+				}, now)
+			} else if n.Status == "up_to_date" {
+				e.ResolveIfActive(ctx, rule, scope,
+					fmt.Sprintf("Firmware Up to Date: %s (%s)", n.NodeName, n.CurrentVersion),
+					fmt.Sprintf("%s is now running the latest stable OpenWRT release (%s).", n.NodeName, n.CurrentVersion),
+					n.NodeName, now)
+			}
+		}
+	}
 }
 
 // EvaluateSyslogBatch evaluates all enabled syslog rules against a newly persisted batch of entries.
