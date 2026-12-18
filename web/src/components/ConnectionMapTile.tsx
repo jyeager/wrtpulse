@@ -640,12 +640,12 @@ export function ConnectionMapTile() {
                 {selectedCluster.connections.slice(0, 5).map((c) => (
                   <Stack key={c.remote_ip} direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
                     <Box sx={{ minWidth: 0 }}>
-                      <Typography variant="caption" fontFamily="monospace" fontWeight={600} display="block">
-                        {c.remote_ip}
+                      <Typography variant="caption" fontFamily="monospace" fontWeight={700} noWrap display="block">
+                        {c.hostname || c.remote_ip}
                       </Typography>
                       {(c.hostname || c.as_org) && (
                         <Typography variant="caption" color="text.secondary" noWrap display="block">
-                          {[c.hostname, c.as_org].filter(Boolean).join(' · ')}
+                          {[c.hostname ? c.remote_ip : '', c.as_org].filter(Boolean).join(' · ')}
                         </Typography>
                       )}
                     </Box>

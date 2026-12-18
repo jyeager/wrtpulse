@@ -1201,17 +1201,17 @@ export function ExternalConnectionsPage() {
                 {selectedDetails.connections.map((c) => (
                   <Stack key={c.remote_ip} spacing={0.5} sx={{ opacity: c.state === 'fading' ? 0.72 : 1 }}>
                     <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
-                      <Typography variant="body2" fontFamily="monospace" fontWeight={600}>
-                        {c.remote_ip}
+                      <Typography variant="body2" fontFamily="monospace" fontWeight={700} noWrap>
+                        {c.hostname || c.remote_ip}
                       </Typography>
-                      <Typography variant="caption" color="text.secondary">
+                      <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
                         {formatBytes(c.rx_bytes + c.tx_bytes)}
                         {c.rx_bps + c.tx_bps > 0 ? ` · ${formatBps(c.rx_bps + c.tx_bps)}` : ''}
                       </Typography>
                     </Stack>
                     {(c.hostname || c.as_org) && (
                       <Typography variant="caption" color="text.secondary" noWrap>
-                        {[c.hostname, c.as_org].filter(Boolean).join(' · ')}
+                        {[c.hostname ? c.remote_ip : '', c.as_org].filter(Boolean).join(' · ')}
                       </Typography>
                     )}
                     {c.source_devices.length > 0 && (

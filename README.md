@@ -11,6 +11,10 @@ Self-hosted OpenWRT network monitoring dashboard, topology visualizer, syslog ex
 - **Zero-Trust Auth & OpenWRT Reverse Proxy (`PRD 0005`):** OIDC & GitHub OAuth allowlists, internal-only Argon2id Break-Glass Admin, Kiosk mode, and guided OpenWRT `nginx-ssl` + Let's Encrypt + DDNS deployment.
 - **Isolated Docker Secret Keys & Portable Backup/Restore (`PRD 0006`):** Master AES-256-GCM key isolated from SQLite via Docker secrets, encrypted portable `.wrtpulse-backup.enc` export, and dry-run cross-key host migration.
 - **Turnkey Linux Installer & GitHub Updater (`PRD 0007`):** Restore-first Docker installer, `systemd` boot auto-start, and one-command GitHub updates with pre-update snapshots and automatic rollback.
+- **Per-Device Historical Bandwidth & `nlbwmon` (`PRD 0008`):** Router-native `nlbwmon` integration with one-click OpenWRT install, automatic fallback, and unified historical + live per-device traffic graphs.
+- **Interactive Traffic Analysis Explorer (`PRD 0009`):** Brush-to-zoom time-window traffic explorer (`/traffic`) with 7 cross-filterable breakdowns (Devices, Destinations, Organizations/ASN, VLANs, Apps & Ports, Countries, Wi-Fi/Wired).
+- **Wi-Fi Health, RF Spectrum, Joint Channel Optimizer & 802.11r Roaming (`PRD 0010`):** 60s RF survey telemetry, interactive 2.4/5 GHz neighbor spectrum graph, Own-AP RF Visibility matrix, joint whole-network 2.4/5 GHz channel optimizer (with 802.11s mesh lockstep), per-SSID one-click 802.11r/k/v roaming setup, `hostapd`-verified `802.11r FT` roam log, and customizable Wi-Fi Airtime dashboard tile.
+- **DNS Query Visibility & Connection Map Enrichment (`PRD 0011`):** Real-time `dnsmasq` query/outcome analytics (`/dns`), one-click OpenWRT `logqueries` setup, top queried/blocked domains, client lookup volume, cache hit rate, Top DNS Domains dashboard tile, and forward DNS domain enrichment on the Live Connections Map.
 
 ## Quick Install (Linux Docker)
 
@@ -56,7 +60,7 @@ The updater automatically:
 ## Documentation
 
 - **[Architecture Plan](docs/architecture.md)**
-- **[PRDs (`0001`–`0007`)](docs/prd/README.md)**
+- **[PRDs (`0001`–`0011`)](docs/prd/README.md)**
 
 ## License
 

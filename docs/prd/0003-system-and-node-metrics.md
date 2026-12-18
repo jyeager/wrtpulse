@@ -122,7 +122,7 @@ Collecting this cleanly across a multi-node OpenWRT network requires avoiding tr
 - **WAN Latency Prober (Linux Docker Host):**
   - Lightweight Go prober sending periodic ICMP echo probes (using unprivileged UDP-ICMP sockets when supported on Linux or `CAP_NET_RAW`, falling back cleanly to TCP connect timing on port `53`/`443` if ICMP is blocked by container security policy) to configured targets (`1.1.1.1`, `8.8.8.8`, etc.).
 - **On-Demand External Connections Sampler (Gateway Node):**
-  - Reads `/proc/net/nf_conntrack` (SSH) on the gateway node every `2–5s` *only* while an External Connections client is subscribed, aggregates by external destination IP + protocol/port + internal source IP, tracks `active` vs. `fading` state in memory with configurable decay TTL (`120s` default), enriches via cached local PTR + offline `.mmdb` reader (`oschwald/maxminddb-golang`), and streams diffs/snapshots over WebSocket/SSE.
+  - Reads `/proc/net/nf_conntrack` (SSH) on the gateway node every `2–5s` *only* while an External Connections client is subscribed, aggregates by external destination IP + protocol/port + internal source IP, tracks `active` vs. `fading` state in memory with configurable decay TTL (`120s` default), enriches via forward DNS domain names captured in `dns_queries` (PRD 0011) with cached local PTR fallback + offline `.mmdb` reader (`oschwald/maxminddb-golang`), and streams diffs/snapshots over WebSocket/SSE.
   - Note: Does **not** persist high-churn conntrack snapshots to SQLite to avoid unnecessary disk wear.
 
 ### Storage Schema Additions (SQLite in `/data/wrtpulse.db`)

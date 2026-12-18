@@ -265,8 +265,17 @@ func (svc *Service) sampleExternalConnections(ctx context.Context) ExternalConne
 		}
 	}
 
+	// Prefer exact forward DNS domain names captured by dnsmasq (PRD 0011), falling back to async PTR lookup.
+	dnsByIP, _ := svc.store.LookupRecentDNSDomainsByAnswer(ctx, now.Add(-24*time.Hour))
+	resolveHost := func(ip string) string {
+		if dom := dnsByIP[ip]; dom != "" {
+			return dom
+		}
+		return svc.lookupPTRAsync(ip)
+	}
+
 	svc.extMu.Lock()
-	conns, activeN, fadingN := ReconcileExternalFlows(svc.extState, flows, devByIP, svc.geoip.Lookup, svc.lookupPTRAsync, now, fadeTTL)
+	conns, activeN, fadingN := ReconcileExternalFlows(svc.extState, flows, devByIP, svc.geoip.Lookup, resolveHost, now, fadeTTL)
 	svc.extMu.Unlock()
 
 	snap.Connections = conns

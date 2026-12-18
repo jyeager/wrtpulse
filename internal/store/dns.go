@@ -405,3 +405,35 @@ LIMIT ?`
 
 	return res, nil
 }
+
+// LookupRecentDNSDomainsByAnswer returns a map of resolved IP address -> most recently queried
+// forward DNS domain name observed in dns_queries since the given timestamp.
+func (s *Store) LookupRecentDNSDomainsByAnswer(ctx context.Context, since time.Time) (map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT answer, domain
+FROM dns_queries
+WHERE queried_at >= ?
+  AND answer != ''
+  AND answer NOT IN ('NXDOMAIN', 'NODATA-IPv4', 'NODATA-IPv6', '0.0.0.0', '::', '<CNAME>')
+ORDER BY queried_at DESC, id DESC
+LIMIT 5000`, formatTime(since.UTC()))
+	if err != nil {
+		return nil, fmt.Errorf("lookup recent dns domains by answer: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make(map[string]string)
+	for rows.Next() {
+		var ans, dom string
+		if err := rows.Scan(&ans, &dom); err == nil {
+			ans = strings.TrimSpace(ans)
+			dom = strings.TrimSpace(dom)
+			if ans != "" && dom != "" {
+				if _, exists := out[ans]; !exists {
+					out[ans] = dom
+				}
+			}
+		}
+	}
+	return out, rows.Err()
+}

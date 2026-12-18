@@ -37,6 +37,7 @@ PRD 0011 adds **DNS Query Visibility** (`/dns`) to `wrtpulse`:
 - OpenWRT `dnsmasq` logging status banner with one-click Enable/Disable confirmation dialog.
 - 5 summary KPI cards, interactive `TimeSeriesChart` (Total, Forwarded, Cached, Blocked/NXDOMAIN), cross-filterable Top Domains, Top Querying Client Devices (with click-through to `/devices`), Top Blocked/NXDOMAIN Domains, Query Types & Upstream chips, and a searchable/filterable Recent DNS Queries table with 15s auto-refresh.
 - Configurable **Top DNS Domains** widget (`top_dns`) on the Overview Dashboard showing top queried domains, client counts, total query & cache hit % summary, and click-through to `/dns`.
+- **Connection Map DNS Enrichment:** External Connections (`/connections` and the Live Connection Map dashboard tile) prefer exact forward DNS domain names observed in `dns_queries` (last 24h) over reverse PTR lookups, displaying the queried domain name prominently in map pin details, tables, and search.
 
 ## 5. Verification Criteria
 
