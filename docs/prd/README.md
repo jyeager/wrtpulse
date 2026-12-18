@@ -34,6 +34,7 @@ Copy [`TEMPLATE.md`](TEMPLATE.md) when starting a new PRD.
 | `0007` | [Linux Docker Installer, Boot Auto-Start & GitHub Updater (Epic)](0007-linux-installer-and-github-updater.md) | Implemented |
 | `0008` | [Per-Device Historical Bandwidth Tracking & Router `nlbwmon` Integration (Epic)](0008-per-device-usage-tracking.md) | Implemented |
 | `0009` | [Interactive Traffic Analysis & Time-Window Explorer (Epic)](0009-traffic-analysis-explorer.md) | Implemented |
+| `0010` | [Wi-Fi Health, RF Advisor & 802.11r Roaming Analytics (Epic)](0010-wifi-health-rf-advisor-and-roaming.md) | Implemented |
 
 ## Recommended Implementation Order
 
@@ -49,3 +50,4 @@ To avoid retrofitting auth/zone middleware across dozens of routes while respect
 8. **Phase 8 — PRD 0007 (Linux Docker Installer, Boot Auto-Start & GitHub Updater):** Headless `wrtpulse backup` CLI, complete Linux Docker installer with encryption key + optional backup restore + `systemd` start-on-boot setup, GitHub pull updater with pre-update snapshots and health-checked rollback, and in-app version/update checker.
 9. **Phase 9 — PRD 0008 (Per-Device Historical Bandwidth Tracking & `nlbwmon` Integration):** Router-native `nlbwmon` detection & confirmed one-click OpenWRT install with automatic `iw`/`nf_conntrack` fallback, 30s background tiered per-device usage rollups, and unified historical + live device inspection graphs.
 10. **Phase 10 — PRD 0009 (Interactive Traffic Analysis & Time-Window Explorer):** Tiered historical flow rollups (`traffic_flow_metrics`), brush-to-zoom time-window explorer (`/traffic`), 7 cross-filterable top-level breakdowns (Devices, Destinations, Organizations/ASN, VLANs, Apps & Ports, Countries, Wi-Fi/Wired), and inline nested drill-downs.
+11. **Phase 11 — PRD 0010 (Wi-Fi Health, RF Advisor & 802.11r Roaming Analytics):** 60s batched RF telemetry (`wifi_radio_metrics`) & hardware channel discovery, automatic AP-to-AP roaming log (`wifi_roaming_events`), two-pass `iw dev` + `iwinfo scan` neighbor & Own-AP RF Visibility matrix, interactive 2.4/5 GHz RF Channel Spectrum chart, joint whole-network 2.4/5 GHz channel optimizer (with 802.11s mesh lockstep & inter-AP RSSI weighting), TX power & 802.11r/k/v advisor, and persistent recommendation silencing (`wifi_silenced_recommendations`).

@@ -18,6 +18,7 @@ import (
 	"github.com/jyeager/wrtpulse/internal/reverseproxy"
 	"github.com/jyeager/wrtpulse/internal/store"
 	"github.com/jyeager/wrtpulse/internal/syslog"
+	"github.com/jyeager/wrtpulse/internal/wifi"
 )
 
 // Server wires HTTP routes, PRD 0005 zone/auth middleware, discovery, devices, metrics, reverse proxy, and embedded SPA serving.
@@ -29,6 +30,7 @@ type Server struct {
 	metrics      *metrics.Service
 	syslog       *syslog.Service
 	alerts       *alert.Engine
+	wifi         *wifi.Service
 	oauth        *auth.OAuthManager
 	loginLimiter *auth.RateLimiter
 	reverseProxy *reverseproxy.Service
@@ -46,6 +48,7 @@ func NewServer(s *store.Store, policy *auth.Policy, disc *discovery.Service, web
 	sysSvc := syslog.NewService(s, devSvc, nil)
 	alrtEng := alert.NewEngine(s, metSvc, nil)
 	sysSvc.SetAlertCallback(alrtEng.EvaluateSyslogBatch)
+	wifiSvc := wifi.NewService(s, nil)
 	srv := &Server{
 		store:        s,
 		policy:       policy,
@@ -54,6 +57,7 @@ func NewServer(s *store.Store, policy *auth.Policy, disc *discovery.Service, web
 		metrics:      metSvc,
 		syslog:       sysSvc,
 		alerts:       alrtEng,
+		wifi:         wifiSvc,
 		oauth:        auth.NewOAuthManager(),
 		loginLimiter: auth.NewRateLimiter(15, 5*time.Minute),
 		reverseProxy: reverseproxy.NewService(s),
@@ -90,6 +94,13 @@ func (s *Server) SetSyslogAndAlertServices(sysSvc *syslog.Service, alrtEng *aler
 	}
 	if alrtEng != nil {
 		s.alerts = alrtEng
+	}
+}
+
+// SetWiFiService attaches the background Wi-Fi health & RF advisor service.
+func (s *Server) SetWiFiService(wSvc *wifi.Service) {
+	if wSvc != nil {
+		s.wifi = wSvc
 	}
 }
 
@@ -175,6 +186,13 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/v1/geoip/status", s.policy.RequireRead(http.HandlerFunc(s.handleGeoIPStatus)))
 	s.mux.Handle("GET /api/v1/settings/metrics", s.policy.RequireRead(http.HandlerFunc(s.handleGetMetricsSettings)))
 	s.mux.Handle("GET /api/v1/traffic/analysis", s.policy.RequireRead(http.HandlerFunc(s.handleTrafficAnalysis)))
+
+	// Wi-Fi Health, RF Advisor & 802.11r Roaming Analytics (PRD 0010).
+	s.mux.Handle("GET /api/v1/wifi/health", s.policy.RequireRead(http.HandlerFunc(s.handleGetWiFiHealth)))
+	s.mux.Handle("POST /api/v1/wifi/poll", s.policy.RequireAdmin(http.HandlerFunc(s.handlePollWiFiHealth)))
+	s.mux.Handle("POST /api/v1/wifi/scan", s.policy.RequireAdmin(http.HandlerFunc(s.handleScanWiFiNeighbors)))
+	s.mux.Handle("POST /api/v1/wifi/recommendations/silence", s.policy.RequireAdmin(http.HandlerFunc(s.handleSilenceWiFiRecommendation)))
+	s.mux.Handle("DELETE /api/v1/wifi/recommendations/silence/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handleUnsilenceWiFiRecommendation)))
 
 	s.mux.Handle("POST /api/v1/geoip/download-free", s.policy.RequireAdmin(http.HandlerFunc(s.handleGeoIPDownloadFree)))
 	s.mux.Handle("POST /api/v1/geoip/upload", s.policy.RequireAdmin(http.HandlerFunc(s.handleGeoIPUpload)))

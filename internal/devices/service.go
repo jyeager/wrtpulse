@@ -601,6 +601,31 @@ func (svc *Service) SyncNow(ctx context.Context) (SyncSummary, error) {
 		c.ips[lease.IP] = addr
 	}
 
+	// Snapshot previous wireless attachments so we can record client roaming events (PRD 0010).
+	type prevWirelessState struct {
+		deviceID    string
+		displayName string
+		iface       store.DeviceInterface
+	}
+	prevByMAC := map[string]prevWirelessState{}
+	nodeNameByID := map[string]string{}
+	for _, n := range env.Nodes {
+		nodeNameByID[n.ID] = n.DisplayName
+	}
+	if prevDevs, _, pErr := svc.store.ListDevices(ctx, store.DeviceFilter{IncludeArchived: false}); pErr == nil {
+		for _, d := range prevDevs {
+			for _, iface := range d.Interfaces {
+				if iface.ConnectionType == "wireless" && iface.MAC != "" {
+					prevByMAC[strings.ToLower(iface.MAC)] = prevWirelessState{
+						deviceID:    d.ID,
+						displayName: d.DisplayName,
+						iface:       iface,
+					}
+				}
+			}
+		}
+	}
+
 	// Apply static hostnames, VLAN subnet fallback, and static/external DHCP classification.
 	activeMACs := map[string]bool{}
 	for mac, c := range clients {
@@ -637,8 +662,35 @@ func (svc *Service) SyncNow(ctx context.Context) (SyncSummary, error) {
 		if c.obs.Online {
 			activeMACs[mac] = true
 		}
-		if _, uErr := svc.store.UpsertObservedInterface(ctx, c.obs); uErr != nil {
+		devID, uErr := svc.store.UpsertObservedInterface(ctx, c.obs)
+		if uErr != nil {
 			summary.Warnings = append(summary.Warnings, "upsert "+mac+": "+uErr.Error())
+		} else if c.hasWiFi && c.obs.Online && c.obs.SSID != "" {
+			if prev, ok := prevByMAC[strings.ToLower(mac)]; ok && prev.iface.SSID == c.obs.SSID {
+				nodeChanged := prev.iface.NodeID != "" && c.obs.NodeID != "" && prev.iface.NodeID != c.obs.NodeID
+				bssidChanged := prev.iface.BSSID != "" && c.obs.BSSID != "" && prev.iface.BSSID != c.obs.BSSID
+				if nodeChanged || bssidChanged {
+					_ = svc.store.InsertWiFiRoamingEvent(ctx, store.WiFiRoamingEvent{
+						DeviceID:      devID,
+						MAC:           mac,
+						DisplayName:   prev.displayName,
+						SSID:          c.obs.SSID,
+						FromNodeID:    prev.iface.NodeID,
+						FromNodeName:  nodeNameByID[prev.iface.NodeID],
+						FromBSSID:     prev.iface.BSSID,
+						FromBand:      prev.iface.Band,
+						FromChannel:   prev.iface.Channel,
+						FromSignalDBm: prev.iface.SignalDBm,
+						ToNodeID:      c.obs.NodeID,
+						ToNodeName:    nodeNameByID[c.obs.NodeID],
+						ToBSSID:       c.obs.BSSID,
+						ToBand:        c.obs.Band,
+						ToChannel:     c.obs.Channel,
+						ToSignalDBm:   c.obs.SignalDBm,
+						RoamedAt:      now,
+					})
+				}
+			}
 		}
 	}
 

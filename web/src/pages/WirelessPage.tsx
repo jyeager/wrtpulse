@@ -9,12 +9,14 @@ import {
   Divider,
   Paper,
   Stack,
+  Tab,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
   TableRow,
+  Tabs,
   Typography,
   useMediaQuery,
   useTheme,
@@ -28,6 +30,7 @@ import {
   WirelessVIF,
 } from '../api/client';
 import { TopologyIconPreview, resolveTopologyIcon } from '../components/topologyIcons';
+import { WiFiHealthPanel } from '../components/WiFiHealthPanel';
 import {
   WIFI_SYMBOL_PATH,
   buildVLANColorMap,
@@ -54,6 +57,7 @@ export function WirelessPage() {
   const [env, setEnv] = useState<EnvironmentSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState(0);
 
   const load = useCallback(async () => {
     try {
@@ -489,15 +493,35 @@ export function WirelessPage() {
   return (
     <Stack spacing={3}>
       <Box>
-        <Typography variant="h5">Wireless Networks (Wi-Fi)</Typography>
+        <Typography variant="h5" fontWeight={700}>
+          Wireless &amp; Wi-Fi Health
+        </Typography>
         <Typography variant="body2" color="text.secondary">
-          Organized by Wi-Fi SSID across all broadcasting OpenWRT nodes, radios, VLANs, and roaming settings.
+          Live RF airtime utilization, noise floor, channel &amp; transmit power advisor, 802.11r/k/v roaming audit, and SSID inventory across all OpenWRT APs.
         </Typography>
       </Box>
 
+      <Paper variant="outlined" sx={{ borderRadius: 3 }}>
+        <Tabs
+          value={tab}
+          onChange={(_, v: number) => setTab(v)}
+          variant="scrollable"
+          scrollButtons="auto"
+        >
+          <Tab label="Wi-Fi Health & RF Advisor" />
+          <Tab label="Roaming Log" />
+          <Tab label={`SSIDs & Radios (${ssidClusters.length})`} />
+        </Tabs>
+      </Paper>
+
       {error && <Alert severity="error">{error}</Alert>}
 
-      <Box>
+      {tab === 0 && <WiFiHealthPanel mode="health" />}
+      {tab === 1 && <WiFiHealthPanel mode="roaming" />}
+
+      {tab === 2 && (
+        <>
+          <Box>
         <Typography variant="h6" gutterBottom>
           Wi-Fi SSIDs ({ssidClusters.length})
         </Typography>
@@ -698,6 +722,8 @@ export function WirelessPage() {
           </Stack>
         )}
       </Box>
+        </>
+      )}
     </Stack>
   );
 }

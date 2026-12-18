@@ -274,7 +274,9 @@ FROM wireless_radios ORDER BY node_id ASC, name ASC`)
 func (s *Store) ListWirelessVIFs(ctx context.Context) ([]WirelessVIF, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id, node_id, radio_name, ifname, ssid, bssid, mode, encryption,
-       hidden, disabled, network_name, vlan_id, roaming_80211r, mesh_id, updated_at
+       hidden, disabled, network_name, vlan_id, roaming_80211r,
+       mobility_domain, ft_over_ds, ft_psk_generate_local, ieee80211k, ieee80211v,
+       mesh_id, updated_at
 FROM wireless_vifs ORDER BY ssid ASC, node_id ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("list wireless_vifs: %w", err)
@@ -284,22 +286,31 @@ FROM wireless_vifs ORDER BY ssid ASC, node_id ASC`)
 	out := make([]WirelessVIF, 0)
 	for rows.Next() {
 		var (
-			v         WirelessVIF
-			hidden    int
-			disabled  int
-			roaming   int
-			updatedAt string
+			v          WirelessVIF
+			hidden     int
+			disabled   int
+			roaming    int
+			ftOverDS   int
+			ftPSKLocal int
+			k11        int
+			v11        int
+			updatedAt  string
 		)
 		if err := rows.Scan(
 			&v.ID, &v.NodeID, &v.RadioName, &v.Ifname, &v.SSID, &v.BSSID,
 			&v.Mode, &v.Encryption, &hidden, &disabled, &v.NetworkName,
-			&v.VLANID, &roaming, &v.MeshID, &updatedAt,
+			&v.VLANID, &roaming, &v.MobilityDomain, &ftOverDS, &ftPSKLocal,
+			&k11, &v11, &v.MeshID, &updatedAt,
 		); err != nil {
 			return nil, err
 		}
 		v.Hidden = hidden != 0
 		v.Disabled = disabled != 0
 		v.Roaming80211r = roaming != 0
+		v.FTOverDS = ftOverDS != 0
+		v.FTPSKGenerateLocal = ftPSKLocal != 0
+		v.IEEE80211k = k11 != 0
+		v.IEEE80211v = v11 != 0
 		v.UpdatedAt = parseTime(updatedAt)
 		out = append(out, v)
 	}

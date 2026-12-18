@@ -183,10 +183,16 @@ func ParseWirelessStatus(nodeID string, raw []byte, netToVLAN map[string]int) ([
 				Encryption    string   `json:"encryption"`
 				Hidden        bool     `json:"hidden"`
 				Disabled      bool     `json:"disabled"`
-				Network       []string `json:"network"`
-				IEEE80211r    bool     `json:"ieee80211r"`
-				MeshID        string   `json:"mesh_id"`
-				MacAddr       string   `json:"macaddr"`
+				Network            []string `json:"network"`
+				IEEE80211r         bool     `json:"ieee80211r"`
+				MobilityDomain     string   `json:"mobility_domain"`
+				FTOverDS           bool     `json:"ft_over_ds"`
+				FTPSKGenerateLocal bool     `json:"ft_psk_generate_local"`
+				IEEE80211k         bool     `json:"ieee80211k"`
+				IEEE80211v         bool     `json:"ieee80211v"`
+				BSSTransition      bool     `json:"bss_transition"`
+				MeshID             string   `json:"mesh_id"`
+				MacAddr            string   `json:"macaddr"`
 			} `json:"config"`
 		} `json:"interfaces"`
 	}
@@ -248,10 +254,15 @@ func ParseWirelessStatus(nodeID string, raw []byte, netToVLAN map[string]int) ([
 				Hidden:        iface.Config.Hidden,
 				Disabled:      iface.Config.Disabled || r.Disabled,
 				NetworkName:   netName,
-				VLANID:        vid,
-				Roaming80211r: iface.Config.IEEE80211r,
-				MeshID:        iface.Config.MeshID,
-				UpdatedAt:     now,
+				VLANID:             vid,
+				Roaming80211r:      iface.Config.IEEE80211r,
+				MobilityDomain:     strings.TrimSpace(iface.Config.MobilityDomain),
+				FTOverDS:           iface.Config.FTOverDS,
+				FTPSKGenerateLocal: iface.Config.FTPSKGenerateLocal,
+				IEEE80211k:         iface.Config.IEEE80211k,
+				IEEE80211v:         iface.Config.IEEE80211v || iface.Config.BSSTransition,
+				MeshID:             iface.Config.MeshID,
+				UpdatedAt:          now,
 			})
 		}
 	}

@@ -141,6 +141,11 @@ export interface WirelessVIF {
   network_name?: string;
   vlan_id?: number;
   roaming_80211r: boolean;
+  mobility_domain?: string;
+  ft_over_ds?: boolean;
+  ft_psk_generate_local?: boolean;
+  ieee80211k?: boolean;
+  ieee80211v?: boolean;
   mesh_id?: string;
   updated_at: string;
 }
@@ -1035,6 +1040,112 @@ export interface MetricsSettings {
   updated_at?: string;
 }
 
+export interface WiFiRadioHealthSummary {
+  node_id: string;
+  node_name: string;
+  radio_name: string;
+  ifname?: string;
+  band: string;
+  channel: string;
+  channel_width?: string;
+  tx_power_dbm: number;
+  noise_dbm: number;
+  busy_pct: number;
+  rx_busy_pct: number;
+  tx_busy_pct: number;
+  client_count: number;
+  avg_signal_dbm: number;
+  weak_client_count: number;
+  is_mesh?: boolean;
+  mesh_id?: string;
+  disabled: boolean;
+  has_telemetry: boolean;
+  updated_at?: string;
+}
+
+export interface WiFiRadioMetric {
+  node_id: string;
+  radio_name: string;
+  ifname?: string;
+  band: string;
+  channel?: string;
+  channel_width?: string;
+  tx_power_dbm: number;
+  noise_dbm: number;
+  busy_pct: number;
+  rx_busy_pct: number;
+  tx_busy_pct: number;
+  client_count: number;
+  avg_signal_dbm: number;
+  weak_client_count: number;
+  bucket_ts: string;
+}
+
+export interface WiFiRoamingEvent {
+  id: string;
+  device_id?: string;
+  mac: string;
+  display_name?: string;
+  ssid: string;
+  from_node_id?: string;
+  from_node_name?: string;
+  from_bssid?: string;
+  from_band?: string;
+  from_channel?: string;
+  from_signal_dbm?: number;
+  to_node_id?: string;
+  to_node_name?: string;
+  to_bssid?: string;
+  to_band?: string;
+  to_channel?: string;
+  to_signal_dbm?: number;
+  roamed_at: string;
+}
+
+export interface WiFiRecommendation {
+  id: string;
+  category: 'channel' | 'txpower' | 'roaming_80211r';
+  severity: 'critical' | 'warning' | 'info' | 'good';
+  title: string;
+  summary: string;
+  node_name?: string;
+  radio_name?: string;
+  ssid?: string;
+  band?: string;
+  action?: string;
+  uci_snippet?: string[];
+  silenced?: boolean;
+  silenced_reason?: string;
+  silenced_at?: string;
+}
+
+export interface WiFiNeighborAP {
+  node_id: string;
+  node_name: string;
+  ifname: string;
+  bssid: string;
+  ssid: string;
+  band: string;
+  channel: number;
+  frequency_mhz?: number;
+  signal_dbm: number;
+  is_own_ap?: boolean;
+  peer_node_id?: string;
+  peer_node_name?: string;
+}
+
+export interface WiFiHealthResponse {
+  range: string;
+  generated_at: string;
+  radios: WiFiRadioHealthSummary[];
+  history: WiFiRadioMetric[];
+  roaming_events: WiFiRoamingEvent[];
+  recommendations: WiFiRecommendation[];
+  neighbors: WiFiNeighborAP[];
+  own_ap_signals?: WiFiNeighborAP[];
+  last_scan_at?: string;
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -1455,6 +1566,28 @@ export const api = {
     request<OverviewMetrics>(`/api/v1/metrics/overview?range=${encodeURIComponent(range)}`),
   getTrafficAnalysis: (params: URLSearchParams) =>
     request<TrafficAnalysisResult>(`/api/v1/traffic/analysis?${params.toString()}`),
+  getWiFiHealth: (range = '24h') =>
+    request<WiFiHealthResponse>(`/api/v1/wifi/health?range=${encodeURIComponent(range)}`),
+  pollWiFiHealth: (range = '24h') =>
+    request<{ collected_radios: number; health: WiFiHealthResponse }>(
+      `/api/v1/wifi/poll?range=${encodeURIComponent(range)}`,
+      { method: 'POST' },
+    ),
+  scanWiFiNeighbors: (range = '24h') =>
+    request<{ neighbor_count: number; health: WiFiHealthResponse }>(
+      `/api/v1/wifi/scan?range=${encodeURIComponent(range)}`,
+      { method: 'POST' },
+    ),
+  silenceWiFiRecommendation: (payload: { rec_id: string; title: string; category: string; reason: string }) =>
+    request<{ ok: boolean; rec_id: string }>('/api/v1/wifi/recommendations/silence', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  unsilenceWiFiRecommendation: (recId: string) =>
+    request<{ ok: boolean; rec_id: string }>(
+      `/api/v1/wifi/recommendations/silence/${encodeURIComponent(recId)}`,
+      { method: 'DELETE' },
+    ),
   getNodeMetrics: (id: string, range = '24h') =>
     request<NodeMetricsDetail>(`/api/v1/metrics/nodes/${encodeURIComponent(id)}?range=${encodeURIComponent(range)}`),
   getGeoIPStatus: () => request<GeoIPStatus>('/api/v1/geoip/status'),

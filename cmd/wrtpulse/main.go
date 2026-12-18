@@ -23,6 +23,7 @@ import (
 	"github.com/jyeager/wrtpulse/internal/seed"
 	"github.com/jyeager/wrtpulse/internal/store"
 	"github.com/jyeager/wrtpulse/internal/syslog"
+	"github.com/jyeager/wrtpulse/internal/wifi"
 	"github.com/jyeager/wrtpulse/web"
 )
 
@@ -127,6 +128,8 @@ func run(logger *slog.Logger) error {
 	sysSvc.SetAlertCallback(alrtEng.EvaluateSyslogBatch)
 	alrtEng.Start(ctx)
 	sysSvc.Start(ctx)
+	wifiSvc := wifi.NewService(st, logger)
+	wifiSvc.StartBackgroundPolling(ctx)
 	startOfflineDBAutoUpdater(ctx, st, ouiDB, geoMgr, logger)
 	if rawInterval := os.Getenv("WRTPULSE_DRIFT_REFRESH_INTERVAL"); rawInterval != "" {
 		if d, parseErr := time.ParseDuration(rawInterval); parseErr == nil && d > 0 {
@@ -139,6 +142,7 @@ func run(logger *slog.Logger) error {
 	apiSrv.SetDevicesService(devSvc)
 	apiSrv.SetMetricsService(metSvc)
 	apiSrv.SetSyslogAndAlertServices(sysSvc, alrtEng)
+	apiSrv.SetWiFiService(wifiSvc)
 
 	httpSrv := &http.Server{
 		Addr:              cfg.ListenAddr,

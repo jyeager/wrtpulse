@@ -303,11 +303,16 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 	}
 	for _, v := range p.WirelessVIFs {
 		if _, err := tx.ExecContext(ctx, `
-INSERT INTO wireless_vifs (id, node_id, radio_name, ifname, ssid, bssid, mode, encryption, hidden, disabled, network_name, vlan_id, roaming_80211r, mesh_id, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+INSERT INTO wireless_vifs (
+	id, node_id, radio_name, ifname, ssid, bssid, mode, encryption, hidden, disabled,
+	network_name, vlan_id, roaming_80211r, mobility_domain, ft_over_ds, ft_psk_generate_local,
+	ieee80211k, ieee80211v, mesh_id, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			newID("vif"), p.NodeID, v.RadioName, v.Ifname, v.SSID, v.BSSID,
 			v.Mode, v.Encryption, boolToInt(v.Hidden), boolToInt(v.Disabled),
-			v.NetworkName, v.VLANID, boolToInt(v.Roaming80211r), v.MeshID, nowStr,
+			v.NetworkName, v.VLANID, boolToInt(v.Roaming80211r), v.MobilityDomain,
+			boolToInt(v.FTOverDS), boolToInt(v.FTPSKGenerateLocal),
+			boolToInt(v.IEEE80211k), boolToInt(v.IEEE80211v), v.MeshID, nowStr,
 		); err != nil {
 			return nil, fmt.Errorf("insert wireless_vif: %w", err)
 		}

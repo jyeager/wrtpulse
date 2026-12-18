@@ -760,4 +760,71 @@ ALTER TABLE devices ADD COLUMN management_url TEXT NOT NULL DEFAULT '';
 ALTER TABLE topology_devices ADD COLUMN management_url TEXT NOT NULL DEFAULT '';
 `,
 	},
+	{
+		version: 12,
+		sql: `
+-- Phase 11 (PRD 0010): Wi-Fi Health telemetry, 802.11r/k/v metadata, and client roaming log.
+ALTER TABLE wireless_vifs ADD COLUMN mobility_domain TEXT NOT NULL DEFAULT '';
+ALTER TABLE wireless_vifs ADD COLUMN ft_over_ds INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE wireless_vifs ADD COLUMN ft_psk_generate_local INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE wireless_vifs ADD COLUMN ieee80211k INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE wireless_vifs ADD COLUMN ieee80211v INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS wifi_radio_metrics (
+	node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+	radio_name TEXT NOT NULL,
+	ifname TEXT NOT NULL DEFAULT '',
+	band TEXT NOT NULL DEFAULT '',
+	channel TEXT NOT NULL DEFAULT '',
+	channel_width TEXT NOT NULL DEFAULT '',
+	tx_power_dbm INTEGER NOT NULL DEFAULT 0,
+	noise_dbm INTEGER NOT NULL DEFAULT 0,
+	busy_pct REAL NOT NULL DEFAULT 0,
+	rx_busy_pct REAL NOT NULL DEFAULT 0,
+	tx_busy_pct REAL NOT NULL DEFAULT 0,
+	client_count INTEGER NOT NULL DEFAULT 0,
+	avg_signal_dbm REAL NOT NULL DEFAULT 0,
+	weak_client_count INTEGER NOT NULL DEFAULT 0,
+	bucket_ts TEXT NOT NULL,
+	PRIMARY KEY (node_id, radio_name, bucket_ts)
+);
+CREATE INDEX IF NOT EXISTS idx_wifi_radio_metrics_ts ON wifi_radio_metrics(bucket_ts);
+
+CREATE TABLE IF NOT EXISTS wifi_roaming_events (
+	id TEXT PRIMARY KEY,
+	device_id TEXT NOT NULL DEFAULT '',
+	mac TEXT NOT NULL,
+	display_name TEXT NOT NULL DEFAULT '',
+	ssid TEXT NOT NULL DEFAULT '',
+	from_node_id TEXT NOT NULL DEFAULT '',
+	from_node_name TEXT NOT NULL DEFAULT '',
+	from_bssid TEXT NOT NULL DEFAULT '',
+	from_band TEXT NOT NULL DEFAULT '',
+	from_channel TEXT NOT NULL DEFAULT '',
+	from_signal_dbm INTEGER NOT NULL DEFAULT 0,
+	to_node_id TEXT NOT NULL DEFAULT '',
+	to_node_name TEXT NOT NULL DEFAULT '',
+	to_bssid TEXT NOT NULL DEFAULT '',
+	to_band TEXT NOT NULL DEFAULT '',
+	to_channel TEXT NOT NULL DEFAULT '',
+	to_signal_dbm INTEGER NOT NULL DEFAULT 0,
+	roamed_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_wifi_roaming_ts ON wifi_roaming_events(roamed_at);
+CREATE INDEX IF NOT EXISTS idx_wifi_roaming_device ON wifi_roaming_events(device_id, roamed_at);
+`,
+	},
+	{
+		version: 13,
+		sql: `
+-- Silenced Wi-Fi RF / 802.11r advisor recommendations with user-provided reason (PRD 0010).
+CREATE TABLE IF NOT EXISTS wifi_silenced_recommendations (
+	rec_id TEXT PRIMARY KEY,
+	title TEXT NOT NULL DEFAULT '',
+	category TEXT NOT NULL DEFAULT '',
+	reason TEXT NOT NULL DEFAULT '',
+	silenced_at TEXT NOT NULL
+);
+`,
+	},
 }

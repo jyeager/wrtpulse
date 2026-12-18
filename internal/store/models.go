@@ -166,10 +166,56 @@ type WirelessVIF struct {
 	Hidden         bool      `json:"hidden"`
 	Disabled       bool      `json:"disabled"`
 	NetworkName    string    `json:"network_name,omitempty"`
-	VLANID         int       `json:"vlan_id,omitempty"`
-	Roaming80211r  bool      `json:"roaming_80211r"`
-	MeshID         string    `json:"mesh_id,omitempty"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	VLANID             int       `json:"vlan_id,omitempty"`
+	Roaming80211r      bool      `json:"roaming_80211r"`
+	MobilityDomain     string    `json:"mobility_domain,omitempty"`
+	FTOverDS           bool      `json:"ft_over_ds"`
+	FTPSKGenerateLocal bool      `json:"ft_psk_generate_local"`
+	IEEE80211k         bool      `json:"ieee80211k"`
+	IEEE80211v         bool      `json:"ieee80211v"`
+	MeshID             string    `json:"mesh_id,omitempty"`
+	UpdatedAt          time.Time `json:"updated_at"`
+}
+
+// WiFiRadioMetric captures one periodic RF health snapshot for an OpenWRT radio.
+type WiFiRadioMetric struct {
+	NodeID          string    `json:"node_id"`
+	RadioName       string    `json:"radio_name"`
+	Ifname          string    `json:"ifname,omitempty"`
+	Band            string    `json:"band"`
+	Channel         string    `json:"channel,omitempty"`
+	ChannelWidth    string    `json:"channel_width,omitempty"`
+	TXPowerDBm      int       `json:"tx_power_dbm"`
+	NoiseDBm        int       `json:"noise_dbm"`
+	BusyPct         float64   `json:"busy_pct"`
+	RXBusyPct       float64   `json:"rx_busy_pct"`
+	TXBusyPct       float64   `json:"tx_busy_pct"`
+	ClientCount     int       `json:"client_count"`
+	AvgSignalDBm    float64   `json:"avg_signal_dbm"`
+	WeakClientCount int       `json:"weak_client_count"`
+	BucketTS        time.Time `json:"bucket_ts"`
+}
+
+// WiFiRoamingEvent records a wireless client transitioning between APs/BSSIDs on the same SSID.
+type WiFiRoamingEvent struct {
+	ID            string    `json:"id"`
+	DeviceID      string    `json:"device_id,omitempty"`
+	MAC           string    `json:"mac"`
+	DisplayName   string    `json:"display_name,omitempty"`
+	SSID          string    `json:"ssid"`
+	FromNodeID    string    `json:"from_node_id,omitempty"`
+	FromNodeName  string    `json:"from_node_name,omitempty"`
+	FromBSSID     string    `json:"from_bssid,omitempty"`
+	FromBand      string    `json:"from_band,omitempty"`
+	FromChannel   string    `json:"from_channel,omitempty"`
+	FromSignalDBm int       `json:"from_signal_dbm,omitempty"`
+	ToNodeID      string    `json:"to_node_id,omitempty"`
+	ToNodeName    string    `json:"to_node_name,omitempty"`
+	ToBSSID       string    `json:"to_bssid,omitempty"`
+	ToBand        string    `json:"to_band,omitempty"`
+	ToChannel     string    `json:"to_channel,omitempty"`
+	ToSignalDBm   int       `json:"to_signal_dbm,omitempty"`
+	RoamedAt      time.Time `json:"roamed_at"`
 }
 
 // TopologyDevice represents a user-added unmanaged/"dumb" infrastructure device
