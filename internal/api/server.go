@@ -193,6 +193,7 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("POST /api/v1/wifi/scan", s.policy.RequireAdmin(http.HandlerFunc(s.handleScanWiFiNeighbors)))
 	s.mux.Handle("POST /api/v1/wifi/recommendations/silence", s.policy.RequireAdmin(http.HandlerFunc(s.handleSilenceWiFiRecommendation)))
 	s.mux.Handle("DELETE /api/v1/wifi/recommendations/silence/{id}", s.policy.RequireAdmin(http.HandlerFunc(s.handleUnsilenceWiFiRecommendation)))
+	s.mux.Handle("POST /api/v1/wifi/roaming/setup", s.policy.RequireAdmin(http.HandlerFunc(s.handleSetupSSIDRoaming)))
 
 	s.mux.Handle("POST /api/v1/geoip/download-free", s.policy.RequireAdmin(http.HandlerFunc(s.handleGeoIPDownloadFree)))
 	s.mux.Handle("POST /api/v1/geoip/upload", s.policy.RequireAdmin(http.HandlerFunc(s.handleGeoIPUpload)))

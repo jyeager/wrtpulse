@@ -215,6 +215,7 @@ type WiFiRoamingEvent struct {
 	ToBand        string    `json:"to_band,omitempty"`
 	ToChannel     string    `json:"to_channel,omitempty"`
 	ToSignalDBm   int       `json:"to_signal_dbm,omitempty"`
+	RoamType      string    `json:"roam_type,omitempty"` // "ft_80211r", "standard", or ""
 	RoamedAt      time.Time `json:"roamed_at"`
 }
 

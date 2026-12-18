@@ -508,18 +508,18 @@ export function WirelessPage() {
           variant="scrollable"
           scrollButtons="auto"
         >
+          <Tab label={`SSIDs & Radios (${ssidClusters.length})`} />
           <Tab label="Wi-Fi Health & RF Advisor" />
           <Tab label="Roaming Log" />
-          <Tab label={`SSIDs & Radios (${ssidClusters.length})`} />
         </Tabs>
       </Paper>
 
       {error && <Alert severity="error">{error}</Alert>}
 
-      {tab === 0 && <WiFiHealthPanel mode="health" />}
-      {tab === 1 && <WiFiHealthPanel mode="roaming" />}
+      {tab === 1 && <WiFiHealthPanel mode="health" />}
+      {tab === 2 && <WiFiHealthPanel mode="roaming" />}
 
-      {tab === 2 && (
+      {tab === 0 && (
         <>
           <Box>
         <Typography variant="h6" gutterBottom>

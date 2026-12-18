@@ -42,7 +42,7 @@ import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import NotificationsOffOutlinedIcon from '@mui/icons-material/NotificationsOffOutlined';
 import RestoreOutlinedIcon from '@mui/icons-material/RestoreOutlined';
 
-import { api, ApiError, WiFiHealthResponse, WiFiRecommendation } from '../api/client';
+import { api, ApiError, SSIDRoamingSummary, WiFiHealthResponse, WiFiRecommendation } from '../api/client';
 import WiFiSpectrumChart from './WiFiSpectrumChart';
 import { useAuth } from '../context/AuthContext';
 import { TimeSeriesChart } from './TimeSeriesChart';
@@ -71,6 +71,8 @@ export function WiFiHealthPanel({ mode }: WiFiHealthPanelProps) {
   const [silenceTarget, setSilenceTarget] = useState<WiFiRecommendation | null>(null);
   const [silenceReason, setSilenceReason] = useState('');
   const [silencing, setSilencing] = useState(false);
+  const [roamingSetupTarget, setRoamingSetupTarget] = useState<SSIDRoamingSummary | null>(null);
+  const [settingUpRoaming, setSettingUpRoaming] = useState(false);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -162,6 +164,35 @@ export function WiFiHealthPanel({ mode }: WiFiHealthPanelProps) {
     }
   };
 
+  const handleConfirmRoamingSetup = async () => {
+    if (!roamingSetupTarget) return;
+    setSettingUpRoaming(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await api.setupWiFiRoaming(roamingSetupTarget.ssid, range);
+      if (res.health) setData(res.health);
+      const okNodes = res.result.nodes.filter((n) => n.success).map((n) => n.node_name);
+      const failedNodes = res.result.nodes.filter((n) => !n.success);
+      if (failedNodes.length > 0) {
+        setError(
+          `Updated ${okNodes.length}/${res.result.nodes.length} AP(s) for "${res.result.ssid}". Failed: ${failedNodes
+            .map((n) => `${n.node_name} (${n.error || 'error'})`)
+            .join(', ')}`,
+        );
+      } else {
+        setNotice(
+          `Enabled 802.11r/k/v roaming for "${res.result.ssid}" (Mobility Domain ${res.result.mobility_domain}) on ${okNodes.join(', ')} and reloaded Wi-Fi.`,
+        );
+      }
+      setRoamingSetupTarget(null);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to configure fast roaming');
+    } finally {
+      setSettingUpRoaming(false);
+    }
+  };
+
   // Build channel utilization time-series per AP/radio
   const utilChart = useMemo(() => {
     const hist = data?.history ?? [];
@@ -235,9 +266,136 @@ export function WiFiHealthPanel({ mode }: WiFiHealthPanelProps) {
 
   if (mode === 'roaming') {
     const events = data?.roaming_events ?? [];
+    const roamingSSIDs = data?.roaming_ssids ?? [];
     return (
-      <Stack spacing={2}>
-        {error && <Alert severity="error">{error}</Alert>}
+      <Stack spacing={2.5}>
+        {error && (
+          <Alert severity="error" onClose={() => setError(null)}>
+            {error}
+          </Alert>
+        )}
+        {notice && (
+          <Alert severity="success" onClose={() => setNotice(null)}>
+            {notice}
+          </Alert>
+        )}
+
+        {/* Per-SSID Fast Roaming (802.11r/k/v) Status & Setup */}
+        <Card variant="outlined">
+          <CardContent>
+            <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 1.5 }}>
+              <Box>
+                <Typography variant="subtitle1" fontWeight={700}>
+                  Fast Roaming Status by SSID (802.11r / k / v)
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  Shows whether fast roaming is enabled across your OpenWRT APs for each Wi-Fi network and lets you configure it per SSID where multi-AP roaming makes sense.
+                </Typography>
+              </Box>
+              <Button size="small" startIcon={<RefreshIcon />} onClick={() => void load(false)}>
+                Refresh
+              </Button>
+            </Stack>
+
+            {roamingSSIDs.length === 0 ? (
+              <Alert severity="info">No active Wi-Fi SSIDs discovered yet.</Alert>
+            ) : (
+              <TableContainer>
+                <Table size="small" sx={{ minWidth: 760 }}>
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>SSID</TableCell>
+                      <TableCell>Access Points</TableCell>
+                      <TableCell>Roaming Status</TableCell>
+                      <TableCell>Details</TableCell>
+                      {canEdit && <TableCell align="right">Action</TableCell>}
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {roamingSSIDs.map((item) => {
+                      const statusChip = (() => {
+                        if (item.status === 'enabled') {
+                          return <Chip size="small" color="success" label="Enabled (802.11r/k/v)" />;
+                        }
+                        if (item.status === 'partial') {
+                          return <Chip size="small" color="warning" label="Partial / Needs Fix" />;
+                        }
+                        if (item.status === 'single_ap') {
+                          return <Chip size="small" variant="outlined" label="Single AP (N/A)" />;
+                        }
+                        if (item.is_iot) {
+                          return <Chip size="small" color="info" variant="outlined" label="Off (IoT Recommended)" />;
+                        }
+                        return <Chip size="small" color="default" variant="outlined" label="Not Enabled" />;
+                      })();
+
+                      const canOfferSetup = canEdit && item.ap_count >= 2 && (item.status === 'disabled' || item.status === 'partial');
+                      return (
+                        <TableRow key={item.ssid} hover>
+                          <TableCell>
+                            <Typography variant="body2" fontWeight={700}>
+                              {item.ssid}
+                            </Typography>
+                            <Stack direction="row" spacing={0.5} sx={{ mt: 0.25 }} flexWrap="wrap" useFlexGap>
+                              {item.bands.map((b) => (
+                                <Chip key={b} size="small" variant="outlined" label={b} sx={{ height: 18, fontSize: 10 }} />
+                              ))}
+                              {item.mobility_domains && item.mobility_domains.length > 0 && (
+                                <Chip
+                                  size="small"
+                                  variant="outlined"
+                                  label={`MD: ${item.mobility_domains.join(', ')}`}
+                                  sx={{ height: 18, fontSize: 10, fontFamily: 'monospace' }}
+                                />
+                              )}
+                            </Stack>
+                          </TableCell>
+                          <TableCell>
+                            <Typography variant="body2">
+                              {item.node_names.join(', ')}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              {item.ap_count} AP{item.ap_count === 1 ? '' : 's'} · {item.vif_count} interface{item.vif_count === 1 ? '' : 's'}
+                            </Typography>
+                          </TableCell>
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>{statusChip}</TableCell>
+                          <TableCell>
+                            <Typography variant="caption" color="text.secondary">
+                              {item.status_reason}
+                            </Typography>
+                          </TableCell>
+                          {canEdit && (
+                            <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                              {canOfferSetup ? (
+                                <Button
+                                  size="small"
+                                  variant={item.recommended || item.status === 'partial' ? 'contained' : 'outlined'}
+                                  color={item.status === 'partial' ? 'warning' : 'primary'}
+                                  onClick={() => setRoamingSetupTarget(item)}
+                                >
+                                  {item.status === 'partial'
+                                    ? 'Complete Setup'
+                                    : item.is_iot
+                                      ? 'Enable Anyway'
+                                      : 'Set Up Roaming'}
+                                </Button>
+                              ) : (
+                                <Typography variant="caption" color="text.disabled">
+                                  {item.status === 'enabled' ? 'Configured' : '—'}
+                                </Typography>
+                              )}
+                            </TableCell>
+                          )}
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            )}
+          </CardContent>
+        </Card>
+
         <Card variant="outlined">
           <CardContent>
             <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 1.5 }}>
@@ -249,9 +407,6 @@ export function WiFiHealthPanel({ mode }: WiFiHealthPanelProps) {
                   Automatically recorded whenever a wireless client transitions between APs or BSSIDs on the same SSID.
                 </Typography>
               </Box>
-              <Button size="small" startIcon={<RefreshIcon />} onClick={() => void load(false)}>
-                Refresh
-              </Button>
             </Stack>
 
             {events.length === 0 ? (
@@ -269,6 +424,7 @@ export function WiFiHealthPanel({ mode }: WiFiHealthPanelProps) {
                       <TableCell>From AP</TableCell>
                       <TableCell />
                       <TableCell>To AP</TableCell>
+                      <TableCell>Roam Type</TableCell>
                       <TableCell align="right">Signal Delta</TableCell>
                     </TableRow>
                   </TableHead>
@@ -320,6 +476,23 @@ export function WiFiHealthPanel({ mode }: WiFiHealthPanelProps) {
                                 .join(' · ')}
                             </Typography>
                           </TableCell>
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                            {ev.roam_type === 'ft_80211r' ? (
+                              <Tooltip title="Verified via hostapd syslog (802.11r Fast Transition)">
+                                <Chip size="small" color="success" label="802.11r FT" sx={{ height: 20, fontSize: 10.5 }} />
+                              </Tooltip>
+                            ) : ev.roam_type === 'standard' ? (
+                              <Tooltip title="Verified via hostapd syslog (standard WPA2/WPA3 re-authentication)">
+                                <Chip size="small" variant="outlined" label="Standard" sx={{ height: 20, fontSize: 10.5 }} />
+                              </Tooltip>
+                            ) : (
+                              <Tooltip title="No matching hostapd syslog entry found for this roam">
+                                <Typography variant="caption" color="text.disabled">
+                                  Unknown
+                                </Typography>
+                              </Tooltip>
+                            )}
+                          </TableCell>
                           <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                             {hasDelta ? (
                               <Chip
@@ -341,6 +514,71 @@ export function WiFiHealthPanel({ mode }: WiFiHealthPanelProps) {
             )}
           </CardContent>
         </Card>
+
+        {/* Confirm Per-SSID 802.11r/k/v Roaming Setup Dialog */}
+        <Dialog
+          open={Boolean(roamingSetupTarget)}
+          onClose={() => !settingUpRoaming && setRoamingSetupTarget(null)}
+          maxWidth="sm"
+          fullWidth
+        >
+          <DialogTitle>
+            Set Up Fast Roaming for &ldquo;{roamingSetupTarget?.ssid}&rdquo;
+          </DialogTitle>
+          <DialogContent>
+            {roamingSetupTarget && (
+              <Stack spacing={1.5} sx={{ mt: 0.5 }}>
+                {roamingSetupTarget.is_iot && (
+                  <Alert severity="warning">
+                    <strong>IoT Compatibility Notice:</strong> This SSID looks like an IoT or guest network. Many legacy smart devices (ESP8266/ESP32, smart plugs, older printers) fail to associate when 802.11r is enabled. Only proceed if you have verified your devices support 802.11r.
+                  </Alert>
+                )}
+                <Typography variant="body2">
+                  This will configure consistent <strong>802.11r, 802.11k, and 802.11v</strong> fast roaming via SSH across all{' '}
+                  <strong>{roamingSetupTarget.ap_count} OpenWRT APs</strong> broadcasting{' '}
+                  <strong>{roamingSetupTarget.ssid}</strong> ({roamingSetupTarget.node_names.join(', ')}):
+                </Typography>
+                <Box
+                  sx={{
+                    p: 1.25,
+                    borderRadius: 1.5,
+                    bgcolor: theme.palette.mode === 'dark' ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.04)',
+                    fontFamily: 'monospace',
+                    fontSize: 12,
+                    whiteSpace: 'pre-wrap',
+                  }}
+                >
+                  {[
+                    `ieee80211r='1'`,
+                    `mobility_domain='${roamingSetupTarget.target_mobility_domain}'`,
+                    `ft_over_ds='0'`,
+                    ...(roamingSetupTarget.is_psk ? [`ft_psk_generate_local='1'`] : []),
+                    `ieee80211k='1'`,
+                    `bss_transition='1'`,
+                    `uci commit wireless && wifi reload`,
+                  ].join('\n')}
+                </Box>
+                <Typography variant="caption" color="text.secondary">
+                  Reloading Wi-Fi on these APs will briefly disconnect wireless clients for ~5–15 seconds while the updated configuration takes effect.
+                </Typography>
+              </Stack>
+            )}
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setRoamingSetupTarget(null)} disabled={settingUpRoaming}>
+              Cancel
+            </Button>
+            <Button
+              variant="contained"
+              color={roamingSetupTarget?.is_iot ? 'warning' : 'primary'}
+              disabled={settingUpRoaming}
+              startIcon={settingUpRoaming ? <CircularProgress size={14} color="inherit" /> : undefined}
+              onClick={() => void handleConfirmRoamingSetup()}
+            >
+              {settingUpRoaming ? 'Applying & Reloading Wi-Fi…' : 'Apply & Reload Wi-Fi'}
+            </Button>
+          </DialogActions>
+        </Dialog>
       </Stack>
     );
   }

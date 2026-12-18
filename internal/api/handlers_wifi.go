@@ -109,3 +109,32 @@ func (s *Server) handleUnsilenceWiFiRecommendation(w http.ResponseWriter, r *htt
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "rec_id": recID})
 }
+
+func (s *Server) handleSetupSSIDRoaming(w http.ResponseWriter, r *http.Request) {
+	if s.wifi == nil {
+		writeError(w, http.StatusServiceUnavailable, "wifi health service unavailable")
+		return
+	}
+	var body struct {
+		SSID string `json:"ssid"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	body.SSID = strings.TrimSpace(body.SSID)
+	if body.SSID == "" {
+		writeError(w, http.StatusBadRequest, "ssid is required")
+		return
+	}
+	setupRes, err := s.wifi.SetupSSIDRoaming(r.Context(), body.SSID)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	health, _ := s.wifi.GetHealth(r.Context(), strings.TrimSpace(r.URL.Query().Get("range")))
+	writeJSON(w, http.StatusOK, map[string]any{
+		"result": setupRes,
+		"health": health,
+	})
+}

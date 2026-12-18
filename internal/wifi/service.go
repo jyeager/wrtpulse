@@ -20,6 +20,7 @@ type HealthResponse struct {
 	Radios          []RadioHealthSummary       `json:"radios"`
 	History         []store.WiFiRadioMetric    `json:"history"`
 	RoamingEvents   []store.WiFiRoamingEvent   `json:"roaming_events"`
+	RoamingSSIDs    []SSIDRoamingSummary       `json:"roaming_ssids"`
 	Recommendations []Recommendation           `json:"recommendations"`
 	Neighbors       []collector.WiFiNeighborAP `json:"neighbors"`
 	OwnAPSignals    []collector.WiFiNeighborAP `json:"own_ap_signals"`
@@ -547,12 +548,14 @@ func (svc *Service) GetHealth(ctx context.Context, rangeStr string) (HealthRespo
 		}
 	}
 
+	roamingSSIDs := summarizeSSIDRoaming(env.WirelessVIFs, env.WirelessRadios, nodeNames)
 	return HealthResponse{
 		Range:           rangeStr,
 		GeneratedAt:     now,
 		Radios:          summaries,
 		History:         history,
 		RoamingEvents:   roaming,
+		RoamingSSIDs:    roamingSSIDs,
 		Recommendations: recs,
 		Neighbors:       nbs,
 		OwnAPSignals:    ownPeers,

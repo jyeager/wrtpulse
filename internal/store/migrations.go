@@ -827,4 +827,11 @@ CREATE TABLE IF NOT EXISTS wifi_silenced_recommendations (
 );
 `,
 	},
+	{
+		version: 14,
+		sql: `
+-- Track whether a client roaming event used 802.11r Fast Transition ("ft_80211r") or standard re-auth ("standard").
+ALTER TABLE wifi_roaming_events ADD COLUMN roam_type TEXT NOT NULL DEFAULT '';
+`,
+	},
 }

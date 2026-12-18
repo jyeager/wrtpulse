@@ -1099,6 +1099,7 @@ export interface WiFiRoamingEvent {
   to_band?: string;
   to_channel?: string;
   to_signal_dbm?: number;
+  roam_type?: 'ft_80211r' | 'standard' | '';
   roamed_at: string;
 }
 
@@ -1134,12 +1135,49 @@ export interface WiFiNeighborAP {
   peer_node_name?: string;
 }
 
+export interface SSIDRoamingSummary {
+  ssid: string;
+  node_ids: string[];
+  node_names: string[];
+  ap_count: number;
+  vif_count: number;
+  bands: string[];
+  encryption: string;
+  is_psk: boolean;
+  is_iot: boolean;
+  recommended: boolean;
+  status: 'enabled' | 'partial' | 'disabled' | 'single_ap';
+  status_reason: string;
+  enabled_80211r_count: number;
+  enabled_80211k_count: number;
+  enabled_80211v_count: number;
+  ft_local_count: number;
+  mobility_domains?: string[];
+  target_mobility_domain: string;
+}
+
+export interface RoamingSetupNodeResult {
+  node_id: string;
+  node_name: string;
+  updated_sections?: string[];
+  success: boolean;
+  error?: string;
+}
+
+export interface RoamingSetupResult {
+  ssid: string;
+  mobility_domain: string;
+  is_psk: boolean;
+  nodes: RoamingSetupNodeResult[];
+}
+
 export interface WiFiHealthResponse {
   range: string;
   generated_at: string;
   radios: WiFiRadioHealthSummary[];
   history: WiFiRadioMetric[];
   roaming_events: WiFiRoamingEvent[];
+  roaming_ssids?: SSIDRoamingSummary[];
   recommendations: WiFiRecommendation[];
   neighbors: WiFiNeighborAP[];
   own_ap_signals?: WiFiNeighborAP[];
@@ -1587,6 +1625,14 @@ export const api = {
     request<{ ok: boolean; rec_id: string }>(
       `/api/v1/wifi/recommendations/silence/${encodeURIComponent(recId)}`,
       { method: 'DELETE' },
+    ),
+  setupWiFiRoaming: (ssid: string, range = '24h') =>
+    request<{ result: RoamingSetupResult; health: WiFiHealthResponse }>(
+      `/api/v1/wifi/roaming/setup?range=${encodeURIComponent(range)}`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ ssid }),
+      },
     ),
   getNodeMetrics: (id: string, range = '24h') =>
     request<NodeMetricsDetail>(`/api/v1/metrics/nodes/${encodeURIComponent(id)}?range=${encodeURIComponent(range)}`),
