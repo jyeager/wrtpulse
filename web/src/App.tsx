@@ -9,6 +9,7 @@ import { DNSPage } from './pages/DNSPage';
 import { ExternalConnectionsPage } from './pages/ExternalConnectionsPage';
 import { LoginPage } from './pages/LoginPage';
 import { LogsPage } from './pages/LogsPage';
+import { NginxPage } from './pages/NginxPage';
 import { NodesPage } from './pages/NodesPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -40,6 +41,7 @@ export function AppRoutes() {
               <Route path="/traffic" element={<TrafficAnalysisPage />} />
               <Route path="/speedtest" element={<SpeedTestPage />} />
               <Route path="/logs" element={<LogsPage />} />
+              <Route path="/nginx" element={<NginxPage />} />
               <Route path="/alerts" element={<AlertsPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />

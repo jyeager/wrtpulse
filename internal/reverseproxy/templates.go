@@ -385,6 +385,7 @@ cat <<'WRTPULSE_MAIN_NGINX_EOF' > /etc/nginx/nginx.conf
 worker_processes auto;
 pid /var/run/nginx.pid;
 error_log /var/log/nginx/error.log warn;
+error_log syslog:server=unix:/dev/log,tag=nginx warn;
 
 events {
     worker_connections 512;

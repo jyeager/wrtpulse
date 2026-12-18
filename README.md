@@ -18,6 +18,7 @@ Self-hosted OpenWRT network monitoring dashboard, topology visualizer, syslog ex
 - **OpenWRT Firmware Update Tracker & Alerting (`PRD 0012`):** Periodic + on-demand comparison against official OpenWRT stable releases with Firmware Selector links on `/nodes` and the Overview Node Health tile, plus built-in multi-channel firmware update alerts.
 - **Scheduled & On-Demand WAN Speed Tests (`PRD 0013`):** Zero-dependency native Go multi-stream WAN download/upload/ping/jitter benchmarks (`/speedtest`), configurable periodic schedule, 90-day history charts, and a customizable WAN Speed Test dashboard widget.
 - **Watched Devices & Offline Alerting (`PRD 0014`):** Mark critical hosts directly on `/devices` or in the Device Drawer, get smart watch suggestions for servers/hubs/wired devices, monitor live status in the Watched Devices dashboard tile, and receive automatic offline/recovery alerts.
+- **LAN-Only OpenWRT Nginx Manager (`PRD 0015`):** Manage `/etc/nginx/conf.d/*` reverse proxy sites over SSH with `nginx -t` validation & auto-rollback, view recent error logs, and link out to an external 3rd-party UI like `0xJacky/nginx-ui` — strictly restricted to the internal network.
 
 ## Quick Install (Linux Docker)
 
@@ -63,7 +64,7 @@ The updater automatically:
 ## Documentation
 
 - **[Architecture Plan](docs/architecture.md)**
-- **[PRDs (`0001`–`0014`)](docs/prd/README.md)**
+- **[PRDs (`0001`–`0015`)](docs/prd/README.md)**
 
 ## License
 

@@ -172,6 +172,24 @@ func (p *Policy) RequireAdmin(next http.Handler) http.Handler {
 	})
 }
 
+// RequireInternal strictly allows requests originating from trusted internal LAN VLANs.
+// Requests from external networks (or untrusted VLANs) are rejected with 403 Forbidden.
+func (p *Policy) RequireInternal(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rc := FromContext(r.Context())
+		if rc.Zone != ZoneInternal {
+			writeJSONError(w, http.StatusForbidden, "this feature is only available from within the internal network")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// RequireInternalAdmin enforces BOTH internal LAN access AND Admin authentication.
+func (p *Policy) RequireInternalAdmin(next http.Handler) http.Handler {
+	return p.RequireInternal(p.RequireAdmin(next))
+}
+
 // CanEdit reports whether the current request context is permitted to perform edits.
 func (rc RequestContext) CanEdit() bool {
 	return (rc.Authenticated && rc.Role == RoleAdmin) || rc.BootstrapMode

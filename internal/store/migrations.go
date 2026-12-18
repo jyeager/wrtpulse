@@ -907,4 +907,17 @@ ALTER TABLE devices ADD COLUMN watch_suggestion_dismissed INTEGER NOT NULL DEFAU
 ALTER TABLE device_settings ADD COLUMN watch_keywords TEXT NOT NULL DEFAULT '';
 `,
 	},
+	{
+		version: 20,
+		sql: `
+-- LAN-only OpenWRT Nginx Manager settings & optional 3rd-party Nginx UI link (PRD 0015).
+CREATE TABLE IF NOT EXISTS nginx_manager_settings (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	default_node_id TEXT NOT NULL DEFAULT '',
+	external_ui_url TEXT NOT NULL DEFAULT '',
+	external_ui_label TEXT NOT NULL DEFAULT 'Nginx UI',
+	updated_at TEXT NOT NULL DEFAULT ''
+);
+`,
+	},
 }

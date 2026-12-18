@@ -1341,6 +1341,57 @@ export interface WatchedDeviceSuggestion {
   reasons: string[];
 }
 
+export interface NginxSiteSummary {
+  name: string;
+  scope?: 'conf.d' | 'stream.d';
+  kind?: 'http' | 'stream';
+  enabled: boolean;
+  server_names: string[];
+  listens: string[];
+  upstreams: string[];
+  has_tls: boolean;
+  size_bytes: number;
+}
+
+export interface NginxNodeOption {
+  id: string;
+  name: string;
+  host: string;
+}
+
+export interface NginxManagerSettings {
+  default_node_id: string;
+  external_ui_url: string;
+  external_ui_label: string;
+  updated_at?: string;
+}
+
+export interface NginxStatusResponse {
+  node_id: string;
+  node_name: string;
+  nodes: NginxNodeOption[];
+  installed: boolean;
+  running: boolean;
+  version?: string;
+  stream_module_installed?: boolean;
+  stream_include_ready?: boolean;
+  stream_supported?: boolean;
+  stream_package_manager?: string;
+  stream_detail?: string;
+  syslog_enabled?: boolean;
+  sites: NginxSiteSummary[];
+  error_log: string[];
+  error?: string;
+  settings: NginxManagerSettings;
+}
+
+export interface NginxActionResult {
+  ok: boolean;
+  output: string;
+  name?: string;
+  enabled?: boolean;
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -1833,6 +1884,58 @@ export const api = {
     request<{ ok: boolean; schedule: SpeedTestScheduleConfig }>('/api/v1/speedtest/schedule', {
       method: 'PUT',
       body: JSON.stringify({ enabled, interval_hours }),
+    }),
+  getNginxStatus: (nodeId?: string) =>
+    request<NginxStatusResponse>(
+      nodeId ? `/api/v1/nginx/status?node_id=${encodeURIComponent(nodeId)}` : '/api/v1/nginx/status',
+    ),
+  getNginxSite: (nodeId: string, name: string, scope: 'conf.d' | 'stream.d' = 'conf.d') =>
+    request<{ name: string; scope?: string; content: string }>(
+      `/api/v1/nginx/site?node_id=${encodeURIComponent(nodeId)}&scope=${encodeURIComponent(scope)}&name=${encodeURIComponent(name)}`,
+    ),
+  saveNginxSite: (node_id: string, name: string, content: string, scope: 'conf.d' | 'stream.d' = 'conf.d') =>
+    request<NginxActionResult>('/api/v1/nginx/site', {
+      method: 'PUT',
+      body: JSON.stringify({ node_id, scope, name, content }),
+    }),
+  toggleNginxSite: (node_id: string, name: string, enabled: boolean, scope: 'conf.d' | 'stream.d' = 'conf.d') =>
+    request<NginxActionResult>('/api/v1/nginx/site/toggle', {
+      method: 'POST',
+      body: JSON.stringify({ node_id, scope, name, enabled }),
+    }),
+  deleteNginxSite: (nodeId: string, name: string, scope: 'conf.d' | 'stream.d' = 'conf.d') =>
+    request<NginxActionResult>(
+      `/api/v1/nginx/site?node_id=${encodeURIComponent(nodeId)}&scope=${encodeURIComponent(scope)}&name=${encodeURIComponent(name)}`,
+      { method: 'DELETE' },
+    ),
+  reloadNginx: (node_id: string, reload: boolean) =>
+    request<NginxActionResult>('/api/v1/nginx/reload', {
+      method: 'POST',
+      body: JSON.stringify({ node_id, reload }),
+    }),
+  installNginx: (node_id: string) =>
+    request<NginxActionResult>('/api/v1/nginx/install', {
+      method: 'POST',
+      body: JSON.stringify({ node_id }),
+    }),
+  setNginxSyslog: (node_id: string, enabled: boolean) =>
+    request<NginxActionResult>('/api/v1/nginx/syslog', {
+      method: 'POST',
+      body: JSON.stringify({ node_id, enabled }),
+    }),
+  installNginxStreamSupport: (node_id: string) =>
+    request<NginxActionResult>('/api/v1/nginx/stream/install', {
+      method: 'POST',
+      body: JSON.stringify({ node_id }),
+    }),
+  updateNginxSettings: (payload: {
+    default_node_id: string;
+    external_ui_url: string;
+    external_ui_label: string;
+  }) =>
+    request<NginxManagerSettings>('/api/v1/nginx/settings', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
     }),
   getNodeMetrics: (id: string, range = '24h') =>
     request<NodeMetricsDetail>(`/api/v1/metrics/nodes/${encodeURIComponent(id)}?range=${encodeURIComponent(range)}`),

@@ -39,6 +39,7 @@ Copy [`TEMPLATE.md`](TEMPLATE.md) when starting a new PRD.
 | `0012` | [OpenWRT Firmware Update Tracker & Alerting](0012-openwrt-firmware-update-tracker.md) | Implemented |
 | `0013` | [Scheduled & On-Demand WAN Speed Tests](0013-wan-speed-tests.md) | Implemented |
 | `0014` | [Watched Devices, Suggestions & Offline Alerting](0014-watched-devices-and-offline-alerts.md) | Implemented |
+| `0015` | [LAN-Only OpenWRT Nginx Manager & External Nginx UI Link](0015-openwrt-nginx-manager.md) | Implemented |
 
 ## Recommended Implementation Order
 
@@ -59,3 +60,4 @@ To avoid retrofitting auth/zone middleware across dozens of routes while respect
 13. **Phase 13 — PRD 0012 (OpenWRT Firmware Update Tracker & Alerting):** Automatic 12h + on-demand OpenWRT stable release checks (`sysupgrade.openwrt.org`), per-node Firmware Selector badges on `/nodes` and the Overview Node Health tile, and built-in `OpenWRT Firmware Update Available` alerting with auto-recovery.
 14. **Phase 14 — PRD 0013 (Scheduled & On-Demand WAN Speed Tests):** Zero-dependency native Go multi-stream WAN download/upload/ping/jitter benchmarks (`wan_speed_tests`, 90d retention), configurable schedule (`1h`–`24h`), `/speedtest` history & charts page, and customizable **WAN Speed Test** Overview dashboard tile.
 15. **Phase 15 — PRD 0014 (Watched Devices, Suggestions & Offline Alerting):** Per-device `watched` flag (`devices.watched`, auto-archive exempt), one-click watch controls on `/devices` and the Device Detail Drawer, ranked infrastructure watch suggestions (`/api/v1/devices/watch-suggestions`), built-in `Watched Device Offline` alerting with auto-recovery, and customizable **Watched Devices** Overview dashboard tile.
+16. **Phase 16 — PRD 0015 (LAN-Only OpenWRT Nginx Manager & External Nginx UI Link):** Strictly internal-LAN `/nginx` manager over SSH (`/etc/nginx/conf.d/*` wizard, raw editor, enable/disable, delete, `nginx -t` with auto-rollback, error log tail) plus configurable quick-launch link to a 3rd-party instance such as `0xJacky/nginx-ui`.

@@ -48,6 +48,7 @@ import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import TravelExploreOutlinedIcon from '@mui/icons-material/TravelExploreOutlined';
 import SpeedOutlinedIcon from '@mui/icons-material/SpeedOutlined';
+import SwapHorizOutlinedIcon from '@mui/icons-material/SwapHorizOutlined';
 
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -63,6 +64,7 @@ interface NavItem {
   path: string;
   icon: React.ReactNode;
   primaryMobile?: boolean;
+  internalOnly?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -78,6 +80,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'DNS', path: '/dns', icon: <TravelExploreOutlinedIcon /> },
   { label: 'Wi-Fi', path: '/wireless', icon: <WifiOutlinedIcon /> },
   { label: 'Logs', path: '/logs', icon: <ArticleOutlinedIcon />, primaryMobile: true },
+  { label: 'Nginx', path: '/nginx', icon: <SwapHorizOutlinedIcon />, internalOnly: true },
   { label: 'Alerts', path: '/alerts', icon: <NotificationsOutlinedIcon /> },
   { label: 'Settings', path: '/settings', icon: <SettingsOutlinedIcon /> },
 ];
@@ -270,7 +273,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </Toolbar>
       <Divider />
       <List sx={{ px: effectiveCollapsed ? 1 : 1.5, py: 1.5, flexGrow: 1 }}>
-        {NAV_ITEMS.map((item) => {
+        {NAV_ITEMS.filter((item) => !item.internalOnly || auth?.zone === 'internal').map((item) => {
           const active = location.pathname === item.path;
           const btn = (
             <ListItemButton

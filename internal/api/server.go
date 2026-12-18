@@ -16,6 +16,7 @@ import (
 	"github.com/jyeager/wrtpulse/internal/firmware"
 	"github.com/jyeager/wrtpulse/internal/geoip"
 	"github.com/jyeager/wrtpulse/internal/metrics"
+	"github.com/jyeager/wrtpulse/internal/nginxmgr"
 	"github.com/jyeager/wrtpulse/internal/oui"
 	"github.com/jyeager/wrtpulse/internal/reverseproxy"
 	"github.com/jyeager/wrtpulse/internal/speedtest"
@@ -37,6 +38,7 @@ type Server struct {
 	dns          *dns.Service
 	firmware     *firmware.Service
 	speedtest    *speedtest.Service
+	nginxmgr     *nginxmgr.Service
 	oauth        *auth.OAuthManager
 	loginLimiter *auth.RateLimiter
 	reverseProxy *reverseproxy.Service
@@ -60,6 +62,7 @@ func NewServer(s *store.Store, policy *auth.Policy, disc *discovery.Service, web
 	fwSvc := firmware.NewService(s, nil)
 	fwSvc.SetOnChecked(alrtEng.EvaluateFirmwareStatus)
 	stSvc := speedtest.NewService(s, nil)
+	nxSvc := nginxmgr.NewService(s)
 	srv := &Server{
 		store:        s,
 		policy:       policy,
@@ -72,6 +75,7 @@ func NewServer(s *store.Store, policy *auth.Policy, disc *discovery.Service, web
 		dns:          dnsSvc,
 		firmware:     fwSvc,
 		speedtest:    stSvc,
+		nginxmgr:     nxSvc,
 		oauth:        auth.NewOAuthManager(),
 		loginLimiter: auth.NewRateLimiter(15, 5*time.Minute),
 		reverseProxy: reverseproxy.NewService(s),
@@ -243,6 +247,18 @@ func (s *Server) registerRoutes() {
 	s.mux.Handle("GET /api/v1/speedtest/history", s.policy.RequireRead(http.HandlerFunc(s.handleGetSpeedTestHistory)))
 	s.mux.Handle("POST /api/v1/speedtest/run", s.policy.RequireAdmin(http.HandlerFunc(s.handleRunSpeedTest)))
 	s.mux.Handle("PUT /api/v1/speedtest/schedule", s.policy.RequireAdmin(http.HandlerFunc(s.handleUpdateSpeedTestSchedule)))
+
+	// OpenWRT Nginx Manager & External Nginx UI Link — strictly internal LAN only (PRD 0015)
+	s.mux.Handle("GET /api/v1/nginx/status", s.policy.RequireInternal(http.HandlerFunc(s.handleGetNginxStatus)))
+	s.mux.Handle("GET /api/v1/nginx/site", s.policy.RequireInternal(http.HandlerFunc(s.handleGetNginxSite)))
+	s.mux.Handle("PUT /api/v1/nginx/site", s.policy.RequireInternalAdmin(http.HandlerFunc(s.handleSaveNginxSite)))
+	s.mux.Handle("POST /api/v1/nginx/site/toggle", s.policy.RequireInternalAdmin(http.HandlerFunc(s.handleToggleNginxSite)))
+	s.mux.Handle("DELETE /api/v1/nginx/site", s.policy.RequireInternalAdmin(http.HandlerFunc(s.handleDeleteNginxSite)))
+	s.mux.Handle("POST /api/v1/nginx/reload", s.policy.RequireInternalAdmin(http.HandlerFunc(s.handleReloadNginx)))
+	s.mux.Handle("POST /api/v1/nginx/install", s.policy.RequireInternalAdmin(http.HandlerFunc(s.handleInstallNginx)))
+	s.mux.Handle("POST /api/v1/nginx/syslog", s.policy.RequireInternalAdmin(http.HandlerFunc(s.handleSetNginxSyslog)))
+	s.mux.Handle("POST /api/v1/nginx/stream/install", s.policy.RequireInternalAdmin(http.HandlerFunc(s.handleInstallNginxStream)))
+	s.mux.Handle("PUT /api/v1/nginx/settings", s.policy.RequireInternalAdmin(http.HandlerFunc(s.handleUpdateNginxSettings)))
 
 	s.mux.Handle("POST /api/v1/geoip/download-free", s.policy.RequireAdmin(http.HandlerFunc(s.handleGeoIPDownloadFree)))
 	s.mux.Handle("POST /api/v1/geoip/upload", s.policy.RequireAdmin(http.HandlerFunc(s.handleGeoIPUpload)))
